@@ -1,0 +1,392 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  useEffect,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
+
+import { BackButton } from "@/components/back-button";
+import {
+  loadCareerProfileCalibration,
+  loadResumeProfileDraft,
+  loadSelectedCareerGoal,
+  loadUserProfile,
+  saveCareerProfileCalibration,
+  saveCareerGapAnalysis,
+  saveGrowthRoadmap,
+  saveResumeProfileDraft,
+  saveUserProfile,
+} from "@/lib/career-session-storage";
+import { careerOsSyncService } from "@/services/career-os-sync-service";
+import { careerProfileCalibrationService } from "@/services/career-profile-calibration";
+import type { AbilityLevel } from "@/types/ability";
+import type { CareerGoal } from "@/types/career-goal";
+import type {
+  CareerProfileCalibration,
+  ResumeProfileDraft,
+} from "@/types/career-profile";
+
+type CareerProfilePageState =
+  | { status: "loading" }
+  | { status: "missing-profile" }
+  | { status: "missing-goal" }
+  | { status: "missing-resume" }
+  | { status: "error" }
+  | {
+      status: "ready";
+      goal: CareerGoal;
+      calibration: CareerProfileCalibration;
+    };
+
+function AbilityLevelBadge({ level }: { level: AbilityLevel }) {
+  return (
+    <span className="rounded-lg bg-slate-950 px-2.5 py-1.5 text-xs font-semibold text-white">
+      Lv{level}
+    </span>
+  );
+}
+
+export default function CareerProfilePage() {
+  const router = useRouter();
+  const [pageState, setPageState] = useState<CareerProfilePageState>({
+    status: "loading",
+  });
+  const [reloadToken, setReloadToken] = useState(0);
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    const calibrateProfile = async () => {
+      await Promise.resolve();
+      if (isCancelled) return;
+
+      const profile = loadUserProfile();
+      if (!profile) {
+        setPageState({ status: "missing-profile" });
+        return;
+      }
+
+      const goal = loadSelectedCareerGoal();
+      if (!goal || goal.profileId !== profile.id) {
+        setPageState({ status: "missing-goal" });
+        return;
+      }
+
+      const resume = loadResumeProfileDraft();
+      if (
+        !resume ||
+        resume.profileId !== profile.id ||
+        resume.goalId !== goal.goalId
+      ) {
+        setPageState({ status: "missing-resume" });
+        return;
+      }
+
+      const isResumeUpdateMode =
+        new URLSearchParams(window.location.search).get("mode") === "resume";
+      if (isResumeUpdateMode && reloadToken === 0) {
+        setPageState({ status: "missing-resume" });
+        return;
+      }
+
+      const existingCalibration = loadCareerProfileCalibration();
+      if (
+        existingCalibration?.profileId === profile.id &&
+        existingCalibration.goalId === goal.goalId &&
+        existingCalibration.resumeSavedAt === resume.savedAt &&
+        existingCalibration.calculationVersion === "v0.2.1-complementary"
+      ) {
+        setPageState({
+          status: "ready",
+          goal,
+          calibration: existingCalibration,
+        });
+        return;
+      }
+
+      try {
+        const calibration =
+          await careerProfileCalibrationService.calibrateCareerProfile(
+            profile,
+            goal,
+            resume,
+          );
+        if (!isCancelled) {
+          saveUserProfile(calibration.calibratedProfile);
+          saveCareerProfileCalibration(calibration);
+          if (reloadToken > 0) {
+            setPageState({ status: "loading" });
+            const { gapAnalysis, roadmap } =
+              await careerOsSyncService.synchronizeCareerPlan(
+                calibration.calibratedProfile,
+                goal,
+              );
+            if (isCancelled) return;
+            saveCareerGapAnalysis(gapAnalysis);
+            saveGrowthRoadmap(roadmap);
+            router.replace("/");
+            return;
+          }
+          setPageState({ status: "ready", goal, calibration });
+        }
+      } catch {
+        if (!isCancelled) setPageState({ status: "error" });
+      }
+    };
+
+    void calibrateProfile();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [reloadToken, router]);
+
+  return (
+    <main className="relative min-h-svh overflow-hidden bg-[#f7f9fc] text-slate-950">
+      <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+        <div className="absolute -left-32 top-24 size-96 rounded-full bg-cyan-200/30 blur-3xl" />
+        <div className="absolute -right-40 -top-28 size-[32rem] rounded-full bg-violet-200/35 blur-3xl" />
+        <div className="absolute bottom-[-16rem] left-1/3 size-[32rem] rounded-full bg-blue-200/20 blur-3xl" />
+        <div className="absolute inset-0 bg-[linear-gradient(rgba(15,23,42,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(15,23,42,0.03)_1px,transparent_1px)] bg-[size:48px_48px] [mask-image:linear-gradient(to_bottom,black,transparent_78%)]" />
+      </div>
+
+      <div className="relative mx-auto w-full max-w-6xl px-5 py-6 sm:px-8 lg:px-10">
+        <header><BackButton /></header>
+
+        {pageState.status === "loading" ? (
+          <CenteredMessage title="Career OS 正在同步职业画像、Gap 与成长路线…" loading />
+        ) : pageState.status === "missing-profile" ? (
+          <CenteredMessage
+            title="还没有初始职业画像"
+            description="请先完成职业状态选择和快速问卷。"
+            href="/onboarding"
+            action="开始职业探索"
+          />
+        ) : pageState.status === "missing-goal" ? (
+          <CenteredMessage
+            title="还没有确认职业目标"
+            description="请先确认下一阶段目标，再校准职业画像。"
+            href="/career-goals"
+            action="确认职业目标"
+          />
+        ) : pageState.status === "missing-resume" ? (
+          <ResumeUploadPanel onSaved={() => setReloadToken((value) => value + 1)} />
+        ) : pageState.status === "error" ? (
+          <CenteredMessage
+            title="职业画像校准失败"
+            description="当前档案暂时无法完成分析，请返回首页重新提交。"
+            href="/"
+            action="重新提交职业档案"
+          />
+        ) : (
+          <CareerProfileContent
+            goal={pageState.goal}
+            calibration={pageState.calibration}
+          />
+        )}
+      </div>
+    </main>
+  );
+}
+
+const acceptedResumeTypes =
+  ".pdf,.doc,.docx,.txt,image/*,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain";
+
+function ResumeUploadPanel({ onSaved }: { onSaved: () => void }) {
+  const [resumeFile, setResumeFile] = useState<File | null>(null);
+  const [resumeText, setResumeText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const chooseFile = (event: ChangeEvent<HTMLInputElement>) => {
+    setResumeFile(event.target.files?.[0] ?? null);
+    setResumeText("");
+    setError(null);
+  };
+
+  const submitResume = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const profile = loadUserProfile();
+    const goal = loadSelectedCareerGoal();
+    if (!profile || !goal || goal.profileId !== profile.id) return;
+    if (!resumeFile && !resumeText.trim()) {
+      setError("请选择简历文件，或粘贴文本简历。");
+      return;
+    }
+    const fileText =
+      resumeFile &&
+      (resumeFile.type === "text/plain" || /\.txt$/i.test(resumeFile.name))
+        ? await resumeFile.text()
+        : null;
+    const draft: ResumeProfileDraft = {
+      profileId: profile.id,
+      goalId: goal.goalId,
+      source: resumeFile ? "file" : "text",
+      fileName: resumeFile?.name ?? null,
+      fileType: resumeFile?.type || null,
+      textContent: resumeFile ? fileText : resumeText.trim(),
+      savedAt: new Date().toISOString(),
+    };
+    saveResumeProfileDraft(draft);
+    onSaved();
+  };
+
+  return (
+    <section className="mx-auto mt-16 max-w-2xl rounded-[2rem] border border-white bg-white/80 p-7 shadow-xl shadow-slate-200/60 backdrop-blur-xl sm:p-9">
+      <p className="text-xs font-semibold text-blue-600">CAREER PROFILE</p>
+      <h1 className="mt-2 text-2xl font-semibold tracking-tight">完善职业画像</h1>
+      <p className="mt-3 text-sm leading-7 text-slate-500">
+        上传简历或粘贴经历文本，校准快速问卷生成的初始能力画像。
+      </p>
+      <form onSubmit={submitResume} className="mt-6">
+        <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-5 py-4 text-sm text-slate-600">
+          <span>{resumeFile?.name ?? "选择 PDF、Word、图片或 TXT 简历"}</span>
+          <span className="font-semibold text-blue-700">选择文件</span>
+          <input type="file" accept={acceptedResumeTypes} onChange={chooseFile} className="sr-only" />
+        </label>
+        <div className="my-4 flex items-center gap-3 text-xs text-slate-400">
+          <span className="h-px flex-1 bg-slate-200" />或粘贴文本简历<span className="h-px flex-1 bg-slate-200" />
+        </div>
+        <textarea value={resumeText} onChange={(event) => { setResumeText(event.target.value); if (event.target.value) setResumeFile(null); setError(null); }} rows={6} placeholder="粘贴工作经历、项目经历和技能信息…" className="w-full resize-y rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm leading-7 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
+        {error ? <p className="mt-3 text-xs font-medium text-rose-600" role="alert">{error}</p> : null}
+        <button type="submit" className="mt-5 h-11 rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white">上传并校准画像</button>
+      </form>
+    </section>
+  );
+}
+
+function CenteredMessage({
+  title,
+  description,
+  href,
+  action,
+  loading = false,
+}: {
+  title: string;
+  description?: string;
+  href?: string;
+  action?: string;
+  loading?: boolean;
+}) {
+  return (
+    <section className="flex min-h-[70vh] items-center justify-center" aria-live="polite">
+      <div className="w-full max-w-xl rounded-[2rem] border border-white bg-white/80 p-8 text-center shadow-xl shadow-slate-200/60 backdrop-blur-xl">
+        {loading ? (
+          <span className="mx-auto block size-7 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600" aria-hidden="true" />
+        ) : null}
+        <h1 className={`${loading ? "mt-4 text-lg" : "text-2xl"} font-semibold tracking-tight`}>
+          {title}
+        </h1>
+        {description ? <p className="mt-3 text-sm leading-7 text-slate-500">{description}</p> : null}
+        {href && action ? (
+          <Link href={href} className="mt-6 inline-flex h-11 items-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white">
+            {action}
+          </Link>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function CareerProfileContent({
+  goal,
+  calibration,
+}: {
+  goal: CareerGoal;
+  calibration: CareerProfileCalibration;
+}) {
+  return (
+    <div className="pb-16 pt-12 sm:pt-16">
+      <section className="rounded-[2rem] border border-white/90 bg-white/75 p-6 shadow-[0_24px_70px_-35px_rgba(30,41,59,0.3)] backdrop-blur-2xl sm:p-8">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-3xl">
+            <p className="text-xs font-semibold tracking-[0.18em] text-blue-600">CALIBRATED CAREER PROFILE</p>
+            <h1 className="mt-3 text-3xl font-semibold tracking-[-0.035em] sm:text-4xl">你的职业能力画像</h1>
+            <p className="mt-4 text-sm leading-7 text-slate-500 sm:text-base">
+              已结合快速问卷与{calibration.sourceLabel}完成第一阶段能力校准。
+            </p>
+            <p className="mt-2 text-sm text-slate-500">
+              当前目标：<span className="font-semibold text-slate-800">{goal.roleName}</span>
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-2xl bg-gradient-to-br from-blue-600 to-violet-600 px-5 py-4 text-white shadow-lg shadow-blue-200">
+              <p className="text-xs text-white/70">已有能力</p>
+              <p className="mt-1 text-3xl font-semibold">{Math.round(calibration.targetMatchScore * 100)}%</p>
+            </div>
+            <div className="rounded-2xl border border-amber-100 bg-amber-50 px-5 py-4 text-amber-950">
+              <p className="text-xs text-amber-700">待提升</p>
+              <p className="mt-1 text-3xl font-semibold">{100 - Math.round(calibration.targetMatchScore * 100)}%</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="mt-8 rounded-[1.75rem] border border-white bg-white/80 p-6 shadow-[0_18px_45px_-30px_rgba(15,23,42,0.35)] backdrop-blur-xl sm:p-8" aria-labelledby="current-abilities-title">
+        <p className="text-xs font-semibold text-cyan-600">CURRENT ABILITIES</p>
+        <h2 id="current-abilities-title" className="mt-2 text-2xl font-semibold tracking-tight">当前能力标签</h2>
+        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {calibration.currentAbilityTags.map((ability) => (
+            <article key={ability.id} className="rounded-2xl border border-slate-100 bg-slate-50/70 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-sm font-semibold text-slate-800">{ability.name}</h3>
+                <AbilityLevelBadge level={ability.level} />
+              </div>
+              <p className="mt-3 line-clamp-2 text-xs leading-6 text-slate-500">
+                {ability.evidence[ability.evidence.length - 1]}
+              </p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <div className="mt-8 grid gap-6 lg:grid-cols-2">
+        <section className="rounded-[1.75rem] border border-emerald-100 bg-emerald-50/70 p-6 sm:p-7" aria-labelledby="strengths-title">
+          <p className="text-xs font-semibold text-emerald-700">STRENGTHS</p>
+          <h2 id="strengths-title" className="mt-2 text-xl font-semibold">用户优势</h2>
+          <div className="mt-5 flex flex-wrap gap-2">
+            {calibration.strengths.map((strength) => (
+              <span key={strength} className="rounded-xl bg-white px-3 py-2 text-sm font-medium text-emerald-800 shadow-sm">{strength}</span>
+            ))}
+          </div>
+        </section>
+
+        <section className="rounded-[1.75rem] border border-amber-100 bg-amber-50/70 p-6 sm:p-7" aria-labelledby="gaps-title">
+          <p className="text-xs font-semibold text-amber-700">ABILITY GAPS</p>
+          <h2 id="gaps-title" className="mt-2 text-xl font-semibold">能力缺口预览</h2>
+          {calibration.abilityGaps.length > 0 ? (
+            <ul className="mt-5 space-y-3 text-sm text-slate-700">
+              {calibration.abilityGaps.map((gap) => (
+                <li key={gap} className="rounded-xl bg-white px-4 py-3 shadow-sm">需要补充：{gap}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-5 text-sm leading-7 text-emerald-700">当前核心能力证据与目标要求基本匹配。</p>
+          )}
+        </section>
+      </div>
+
+      <section className="mt-8 rounded-[1.75rem] bg-slate-950 p-6 text-white shadow-xl shadow-slate-300 sm:p-8" aria-labelledby="match-analysis-title">
+        <p className="text-xs font-semibold text-cyan-300">TARGET MATCH ANALYSIS</p>
+        <h2 id="match-analysis-title" className="mt-2 text-2xl font-semibold">与目标岗位匹配分析</h2>
+        <ul className="mt-6 grid gap-3 sm:grid-cols-3">
+          {calibration.matchReasons.map((reason, index) => (
+            <li key={reason} className="rounded-2xl border border-white/10 bg-white/5 p-4 text-sm leading-6 text-white/75">
+              <span className="mr-2 text-cyan-300">0{index + 1}</span>{reason}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-7 border-t border-white/10 pt-6 text-sm text-white/60">
+          Career OS 已自动同步能力 Gap 与成长路线，可从工作台按需查看完整结果。
+        </p>
+      </section>
+
+      <p className="mt-6 text-center text-xs leading-6 text-slate-400">
+        当前为 Mock AI 校准链路；文本简历参与证据提取，PDF、Word 与图片已接入上传流程，真实内容解析将在后续 Provider 中替换。
+      </p>
+    </div>
+  );
+}

@@ -1,0 +1,670 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+
+import { BackButton } from "@/components/back-button";
+import {
+  loadCareerGapAnalysis,
+  loadDailyTasks,
+  loadGrowthRecord,
+  loadGrowthRoadmap,
+  loadLearningPreference,
+  loadSelectedCareerGoal,
+  loadTaskHistory,
+  loadUserProfile,
+  saveAbilityProgress,
+  saveCareerAsset,
+  saveDailyTasks,
+  saveGrowthRecord,
+  saveLearningPreference,
+  saveTaskHistory,
+  saveUserProfile,
+} from "@/lib/career-session-storage";
+import { abilityGrowthService } from "@/services/ability-growth";
+import { applyAbilityProgressToProfile } from "@/services/ability-growth-service";
+import { createCareerAssetFromTask } from "@/services/career-asset-service";
+import { taskPlannerAgent } from "@/services/daily-task";
+import { recordTaskGrowth } from "@/services/growth-record-service";
+import {
+  buildTaskAgentContext,
+  getScopedGrowthRecord,
+  getScopedLearningPreference,
+  getScopedTaskHistory,
+  recordReplacementBehavior,
+  updateLearningPreference,
+} from "@/services/task-agent-context-service";
+import { taskEvaluationAgent } from "@/services/task-feedback";
+import type { CareerGapAnalysis } from "@/types/career-analysis";
+import type { CareerGoal } from "@/types/career-goal";
+import type {
+  DailyTask,
+  LearningMode,
+  TaskFeedback,
+  TaskSubmissionArtifact,
+} from "@/types/daily-task";
+import type { GrowthRoadmap } from "@/types/growth-roadmap";
+import type {
+  GrowthRecord,
+  LearningPreference,
+  TaskAgentContext,
+  TaskHistoryEntry,
+} from "@/types/task-agent";
+import type { UserProfile } from "@/types/user-profile";
+
+interface ReadyState {
+  status: "ready";
+  profile: UserProfile;
+  goal: CareerGoal;
+  gapAnalysis: CareerGapAnalysis;
+  roadmap: GrowthRoadmap;
+  tasks: DailyTask[];
+  taskHistory: TaskHistoryEntry[];
+  learningPreference: LearningPreference;
+  growthRecord: GrowthRecord;
+}
+
+type DailyTasksPageState =
+  | { status: "loading" }
+  | { status: "missing-profile" }
+  | { status: "missing-goal" }
+  | { status: "missing-gap" }
+  | { status: "missing-roadmap" }
+  | { status: "error" }
+  | ReadyState;
+
+type BusyAction = `feedback:${string}` | `replace:${string}`;
+
+function createHistoryEntry(
+  task: DailyTask,
+  event: TaskHistoryEntry["event"],
+  replacementReason: string | null = null,
+  requestedLearningMode: LearningMode | null = null,
+): TaskHistoryEntry {
+  return {
+    historyId: `${task.taskId}-${event}-${Date.now()}`,
+    profileId: task.profileId,
+    goalId: task.goalId,
+    stageId: task.stageId,
+    event,
+    task,
+    replacementReason,
+    requestedLearningMode,
+    recordedAt: new Date().toISOString(),
+  };
+}
+
+function buildContext(state: ReadyState, activeTasks = state.tasks): TaskAgentContext {
+  return buildTaskAgentContext({
+    userProfile: state.profile,
+    careerGoal: state.goal,
+    careerGapAnalysis: state.gapAnalysis,
+    growthRoadmap: state.roadmap,
+    activeTasks,
+    taskHistory: state.taskHistory,
+    learningPreference: state.learningPreference,
+    growthRecord: state.growthRecord,
+  });
+}
+
+export default function DailyTasksPage() {
+  const [pageState, setPageState] = useState<DailyTasksPageState>({
+    status: "loading",
+  });
+  const [busyAction, setBusyAction] = useState<BusyAction | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    const loadTasks = async () => {
+      await Promise.resolve();
+      if (isCancelled) return;
+
+      const profile = loadUserProfile();
+      if (!profile) return setPageState({ status: "missing-profile" });
+      const goal = loadSelectedCareerGoal();
+      if (!goal || goal.profileId !== profile.id) {
+        return setPageState({ status: "missing-goal" });
+      }
+      const gapAnalysis = loadCareerGapAnalysis();
+      if (!gapAnalysis || gapAnalysis.goalId !== goal.goalId) {
+        return setPageState({ status: "missing-gap" });
+      }
+      const roadmap = loadGrowthRoadmap();
+      if (!roadmap || roadmap.goalId !== goal.goalId) {
+        return setPageState({ status: "missing-roadmap" });
+      }
+
+      const taskHistory = getScopedTaskHistory(
+        loadTaskHistory(),
+        profile.id,
+        goal.goalId,
+      );
+      const learningPreference = getScopedLearningPreference(
+        loadLearningPreference(),
+        profile.id,
+        goal.goalId,
+      );
+      const growthRecord = getScopedGrowthRecord(
+        loadGrowthRecord(),
+        profile.id,
+        goal.goalId,
+      );
+
+      try {
+        const savedTasks = loadDailyTasks();
+        const canRestoreTasks = Boolean(
+          savedTasks?.length &&
+          savedTasks.every(
+            (task) =>
+              task.profileId === profile.id &&
+              task.goalId === goal.goalId &&
+              task.stageId === roadmap.currentStage &&
+              task.agentVersion === "v0.2.2-product-sequence" &&
+              task.status !== "replaced",
+          ),
+        );
+        const baseState: ReadyState = {
+          status: "ready",
+          profile,
+          goal,
+          gapAnalysis,
+          roadmap,
+          tasks: canRestoreTasks ? savedTasks ?? [] : [],
+          taskHistory,
+          learningPreference,
+          growthRecord,
+        };
+        let tasks = baseState.tasks;
+        if (!canRestoreTasks) {
+          const result = await taskPlannerAgent.generateDailyTasks(
+            buildContext(baseState, []),
+            {
+              mode: "initial",
+              count: 3,
+              replacingTask: null,
+              replacementReason: null,
+              requestedLearningMode: null,
+            },
+          );
+          tasks = result.tasks;
+          saveDailyTasks(tasks);
+        }
+        saveLearningPreference(learningPreference);
+        saveGrowthRecord(growthRecord);
+        if (!isCancelled) setPageState({ ...baseState, tasks });
+      } catch {
+        if (!isCancelled) setPageState({ status: "error" });
+      }
+    };
+
+    void loadTasks();
+    return () => {
+      isCancelled = true;
+    };
+  }, []);
+
+  const replaceTask = async (taskId: string) => {
+    if (pageState.status !== "ready" || busyAction) return;
+    const originalTask = pageState.tasks.find((task) => task.taskId === taskId);
+    if (!originalTask || originalTask.status === "completed") return;
+    setBusyAction(`replace:${taskId}`);
+    setMessage(null);
+    setErrorMessage(null);
+
+    try {
+      const remainingTasks = pageState.tasks.filter(
+        (task) => task.taskId !== taskId,
+      );
+      const learningPreference = recordReplacementBehavior(
+        pageState.learningPreference,
+        originalTask,
+      );
+      const replacedTask: DailyTask = {
+        ...originalTask,
+        status: "replaced",
+      };
+      const historyEntry = createHistoryEntry(
+        replacedTask,
+        "replaced",
+        "用户直接更换任务，原因待职业教练后续追问",
+        null,
+      );
+      const taskHistory = [...pageState.taskHistory, historyEntry];
+      const provisionalState: ReadyState = {
+        ...pageState,
+        tasks: remainingTasks,
+        taskHistory,
+        learningPreference,
+      };
+      const result = await taskPlannerAgent.generateDailyTasks(
+        buildContext(provisionalState),
+        {
+          mode: "replacement",
+          count: 1,
+          replacingTask: replacedTask,
+          replacementReason: null,
+          requestedLearningMode: null,
+        },
+      );
+      const tasks = pageState.tasks.map((task) =>
+        task.taskId === taskId ? result.tasks[0] : task,
+      );
+      saveTaskHistory(taskHistory);
+      saveLearningPreference(learningPreference);
+      saveDailyTasks(tasks);
+      setPageState({ ...provisionalState, tasks });
+      setMessage("任务已更换。本次行为已记录，职业教练可在后续对话中了解原因。");
+    } catch {
+      setErrorMessage("换任务失败，原任务已保留，请稍后重试。");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const submitFeedback = async (
+    taskId: string,
+    feedback: TaskFeedback,
+  ): Promise<boolean> => {
+    if (pageState.status !== "ready" || busyAction) return false;
+    const originalTask = pageState.tasks.find((task) => task.taskId === taskId);
+    if (!originalTask || originalTask.status === "completed") return false;
+    setBusyAction(`feedback:${taskId}`);
+    setMessage(null);
+    setErrorMessage(null);
+
+    try {
+      const context = buildContext(pageState);
+      const analysis = await taskEvaluationAgent.analyzeTaskFeedback(
+        context,
+        originalTask,
+        feedback,
+      );
+      const completedNow = analysis.completionAssessment === "completed";
+      const updatedTask: DailyTask = {
+        ...originalTask,
+        status:
+          analysis.completionAssessment === "completed"
+            ? "completed"
+            : analysis.completionAssessment === "partial"
+              ? "in-progress"
+              : "pending",
+        feedback,
+        feedbackAnalysis: analysis,
+        completionNote:
+          feedback.artifacts
+            .map((artifact) => artifact.content)
+            .filter(Boolean)
+            .join("；") || null,
+      };
+      const progresses = await abilityGrowthService.evaluateTaskCompletion(
+        updatedTask,
+        feedback,
+        analysis,
+        pageState.profile,
+        pageState.goal.goalId,
+      );
+      const profile = applyAbilityProgressToProfile(
+        pageState.profile,
+        progresses,
+      );
+      const tasks = pageState.tasks.map((task) =>
+        task.taskId === taskId ? updatedTask : task,
+      );
+      const historyEntry = createHistoryEntry(
+        updatedTask,
+        completedNow ? "completed" : "feedback",
+      );
+      const taskHistory = [...pageState.taskHistory, historyEntry];
+      const learningPreference = analysis.recommendedLearningMode
+        ? updateLearningPreference(
+            pageState.learningPreference,
+            analysis.recommendedLearningMode,
+            analysis.strategyAdjustment,
+          )
+        : pageState.learningPreference;
+      const growthRecord = recordTaskGrowth(
+        pageState.growthRecord,
+        progresses,
+        analysis,
+        completedNow,
+      );
+      const careerAsset = createCareerAssetFromTask(
+        updatedTask,
+        feedback,
+        analysis,
+      );
+
+      saveDailyTasks(tasks);
+      saveTaskHistory(taskHistory);
+      saveLearningPreference(learningPreference);
+      saveGrowthRecord(growthRecord);
+      saveAbilityProgress(progresses);
+      if (careerAsset) saveCareerAsset(careerAsset);
+      saveUserProfile(profile);
+      setPageState({
+        ...pageState,
+        profile,
+        tasks,
+        taskHistory,
+        learningPreference,
+        growthRecord,
+      });
+      setMessage(
+        careerAsset
+          ? "成果已通过评估，并沉淀为一项职业资产。"
+          : "成果已提交，任务状态与成长记录已更新。",
+      );
+      return true;
+    } catch {
+      setErrorMessage("成果提交失败，任务状态未改变，请重新提交。");
+      return false;
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  return (
+    <main className="relative min-h-svh overflow-hidden bg-[#f7f9fc] text-slate-950">
+      <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+        <div className="absolute -left-32 top-24 size-96 rounded-full bg-cyan-200/30 blur-3xl" />
+        <div className="absolute -right-40 -top-28 size-[32rem] rounded-full bg-violet-200/35 blur-3xl" />
+        <div className="absolute bottom-[-14rem] left-1/3 size-[34rem] bg-blue-200/20 blur-3xl" />
+      </div>
+
+      <div className="relative mx-auto w-full max-w-5xl px-5 py-6 sm:px-8 lg:px-10">
+        <header><BackButton /></header>
+
+        {pageState.status === "loading" ? (
+          <CenteredMessage title="正在规划今日成长任务…" loading />
+        ) : pageState.status === "missing-profile" ? (
+          <CenteredMessage title="还没有可用的职业画像" description="请先完成职业问答和画像分析。" href="/onboarding" action="开始职业探索" />
+        ) : pageState.status === "missing-goal" ? (
+          <CenteredMessage title="还没有选择目标岗位" description="请先确认目标岗位，再生成今日任务。" href="/career-goals" action="选择目标岗位" />
+        ) : pageState.status === "missing-gap" ? (
+          <CenteredMessage title="还没有能力 Gap" description="请先完成目标岗位能力差距分析。" href="/career-gap" action="分析能力 Gap" />
+        ) : pageState.status === "missing-roadmap" ? (
+          <CenteredMessage title="还没有成长路线" description="请先生成阶段性成长路线。" href="/growth-roadmap" action="查看成长路线" />
+        ) : pageState.status === "error" ? (
+          <CenteredMessage title="今日任务生成失败" description="当前数据暂时无法形成任务规划。" href="/growth-roadmap" action="返回成长路线" />
+        ) : (
+          <DailyTasksContent
+            state={pageState}
+            busyAction={busyAction}
+            message={message}
+            errorMessage={errorMessage}
+            onFeedback={submitFeedback}
+            onReplace={replaceTask}
+          />
+        )}
+      </div>
+    </main>
+  );
+}
+
+function CenteredMessage({
+  title,
+  description,
+  href,
+  action,
+  loading = false,
+}: {
+  title: string;
+  description?: string;
+  href?: string;
+  action?: string;
+  loading?: boolean;
+}) {
+  return (
+    <section className="flex min-h-[70vh] items-center justify-center" aria-live="polite">
+      <div className="w-full max-w-xl rounded-[2rem] border border-white bg-white/80 p-8 text-center shadow-xl shadow-slate-200/60 backdrop-blur-xl">
+        {loading ? <span className="mx-auto block size-7 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600" /> : null}
+        <h1 className={`${loading ? "mt-4 text-lg" : "text-2xl"} font-semibold`}>{title}</h1>
+        {description ? <p className="mt-3 text-sm leading-7 text-slate-500">{description}</p> : null}
+        {href && action ? <Link href={href} className="mt-6 inline-flex h-11 items-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white">{action}</Link> : null}
+      </div>
+    </section>
+  );
+}
+
+function DailyTasksContent({
+  state,
+  busyAction,
+  message,
+  errorMessage,
+  onFeedback,
+  onReplace,
+}: {
+  state: ReadyState;
+  busyAction: BusyAction | null;
+  message: string | null;
+  errorMessage: string | null;
+  onFeedback: (taskId: string, feedback: TaskFeedback) => Promise<boolean>;
+  onReplace: (taskId: string) => void;
+}) {
+  const context = buildContext(state);
+  const currentStage = context.currentStage;
+
+  return (
+    <div className="pb-16 pt-12 sm:pt-16">
+      <section className="rounded-[2rem] border border-white/90 bg-white/75 p-6 shadow-[0_24px_70px_-35px_rgba(30,41,59,0.3)] backdrop-blur-2xl sm:p-8">
+        <div>
+          <p className="text-xs font-semibold tracking-[0.18em] text-blue-600">TASK CENTER</p>
+          <h1 className="mt-3 text-3xl font-semibold tracking-[-0.035em] sm:text-4xl">任务中心</h1>
+        </div>
+        <dl className="mt-6 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-2xl bg-slate-50 px-4 py-3">
+            <dt className="text-[11px] text-slate-400">当前目标岗位</dt>
+            <dd className="mt-1 text-base font-semibold text-slate-900">{state.goal.roleName}</dd>
+          </div>
+          <div className="rounded-2xl bg-slate-50 px-4 py-3">
+            <dt className="text-[11px] text-slate-400">当前阶段</dt>
+            <dd className="mt-1 text-base font-semibold text-slate-900">{currentStage.stageName}</dd>
+          </div>
+        </dl>
+        <div className="mt-3 rounded-2xl border border-blue-100 bg-blue-50/70 px-4 py-3">
+          <p className="text-[11px] font-semibold text-blue-600">当前阶段目标</p>
+          <p className="mt-1 text-sm leading-6 text-blue-950">{currentStage.objective}</p>
+        </div>
+      </section>
+
+      {message ? <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm text-emerald-800" role="status">{message}</div> : null}
+      {errorMessage ? <div className="mt-5 rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-700" role="alert">{errorMessage}</div> : null}
+
+      <section className="mt-8" aria-labelledby="today-tasks-title">
+        <div className="flex items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold text-violet-600">CURRENT STAGE PLAN</p>
+            <h2 id="today-tasks-title" className="mt-2 text-2xl font-semibold">当前阶段任务</h2>
+          </div>
+          <p className="text-xs text-slate-400">共 {state.tasks.length} 项</p>
+        </div>
+
+        <div className="mt-6 grid gap-5">
+          {state.tasks.map((task, index) => (
+            <TaskCard
+              key={task.taskId}
+              task={task}
+              index={index}
+              busyAction={busyAction}
+              onFeedback={onFeedback}
+              onReplace={onReplace}
+            />
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function TaskCard({
+  task,
+  index,
+  busyAction,
+  onFeedback,
+  onReplace,
+}: {
+  task: DailyTask;
+  index: number;
+  busyAction: BusyAction | null;
+  onFeedback: (taskId: string, feedback: TaskFeedback) => Promise<boolean>;
+  onReplace: (taskId: string) => void;
+}) {
+  const [showSubmission, setShowSubmission] = useState(false);
+  const [submissionText, setSubmissionText] = useState("");
+  const [submissionLink, setSubmissionLink] = useState("");
+  const [submissionFiles, setSubmissionFiles] = useState<File[]>([]);
+  const isCompleted = task.status === "completed";
+  const isSubmitting = busyAction === `feedback:${task.taskId}`;
+  const isReplacing = busyAction === `replace:${task.taskId}`;
+  const canSubmitEvidence =
+    submissionText.trim().length > 0 ||
+    submissionLink.trim().length > 0 ||
+    submissionFiles.length > 0;
+
+  const submitTaskEvidence = async () => {
+    if (!canSubmitEvidence || isSubmitting) return;
+    const fileArtifacts: TaskSubmissionArtifact[] = await Promise.all(
+      submissionFiles.map(async (file, fileIndex) => ({
+        artifactId: `${task.taskId}-file-${Date.now()}-${fileIndex}`,
+        artifactType: file.type.startsWith("image/")
+          ? "image" as const
+          : "document" as const,
+        name: file.name,
+        mimeType: file.type || null,
+        size: file.size,
+        content:
+          file.type === "text/plain" || /\.txt$/i.test(file.name)
+            ? (await file.text()).slice(0, 8_000)
+            : null,
+      })),
+    );
+    const artifacts: TaskSubmissionArtifact[] = [
+      ...(submissionText.trim()
+        ? [{
+            artifactId: `${task.taskId}-text-${Date.now()}`,
+            artifactType: "text" as const,
+            name: "文字回答",
+            mimeType: "text/plain",
+            size: submissionText.trim().length,
+            content: submissionText.trim(),
+        }]
+        : []),
+      ...(submissionLink.trim()
+        ? [{
+            artifactId: `${task.taskId}-link-${Date.now()}`,
+            artifactType: "link" as const,
+            name: "成果链接",
+            mimeType: "text/uri-list",
+            size: submissionLink.trim().length,
+            content: submissionLink.trim(),
+          }]
+        : []),
+      ...fileArtifacts,
+    ];
+    const submitted = await onFeedback(task.taskId, {
+      artifacts,
+      submittedAt: new Date().toISOString(),
+    });
+    if (submitted) {
+      setShowSubmission(false);
+      setSubmissionText("");
+      setSubmissionLink("");
+      setSubmissionFiles([]);
+    }
+  };
+
+  return (
+    <article className={`rounded-[1.75rem] border bg-white/85 p-5 shadow-[0_18px_45px_-30px_rgba(15,23,42,0.4)] backdrop-blur-xl sm:p-7 ${isCompleted ? "border-emerald-300 ring-4 ring-emerald-100/70" : "border-white"}`}>
+      <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+        <div className={`flex size-11 shrink-0 items-center justify-center rounded-xl border text-sm font-semibold ${isCompleted ? "border-emerald-500 bg-emerald-500 text-white" : "border-slate-200 bg-white text-slate-400"}`}>
+          {isCompleted ? "✓" : String(index + 1).padStart(2, "0")}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <p className="text-xs font-semibold text-blue-600">今日任务 {String(index + 1).padStart(2, "0")}</p>
+              <h3 className={`mt-2 text-xl font-semibold ${isCompleted ? "text-slate-400 line-through" : "text-slate-950"}`}>{task.title}</h3>
+              <p className="mt-2 text-sm leading-7 text-slate-500">{task.description}</p>
+            </div>
+            <span className="shrink-0 rounded-xl bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600">预计 {task.estimatedTime}</span>
+          </div>
+
+          <div className="mt-5 grid gap-4 lg:grid-cols-2">
+            <section className="rounded-2xl border border-slate-100 bg-slate-50/70 p-4">
+              <p className="text-[11px] font-semibold text-slate-500">任务明细</p>
+              <ul className="mt-2 space-y-2 text-sm leading-6 text-slate-700">
+                {task.learningContent.map((content) => (
+                  <li key={content} className="flex gap-2">
+                    <span className="mt-2 size-1.5 shrink-0 rounded-full bg-blue-500" aria-hidden="true" />
+                    <span>{content}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-3 border-t border-slate-200 pt-3 text-sm leading-6 text-slate-700">需要提交：{task.practiceOutput}</p>
+            </section>
+            <section className="rounded-2xl border border-violet-100 bg-violet-50/60 p-4">
+              <p className="text-[11px] font-semibold text-violet-700">任务目的</p>
+              <p className="mt-2 text-sm leading-6 text-violet-950">{task.recommendationReason}</p>
+              <p className="mt-4 text-[11px] font-semibold text-violet-700">任务目标</p>
+              <p className="mt-2 text-sm font-medium leading-6 text-violet-950">{task.objective}</p>
+            </section>
+          </div>
+
+          {!isCompleted ? (
+            <div className="mt-5 border-t border-slate-100 pt-5">
+              <div className="flex flex-wrap justify-between gap-3">
+                <button type="button" onClick={() => onReplace(task.taskId)} disabled={busyAction !== null} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 disabled:opacity-40">{isReplacing ? "正在更换…" : "换个任务"}</button>
+                <button type="button" onClick={() => setShowSubmission(true)} disabled={busyAction !== null} className="rounded-xl bg-slate-950 px-4 py-2 text-xs font-semibold text-white disabled:opacity-35">
+                  提交任务
+                </button>
+              </div>
+
+              {showSubmission ? (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-5 py-8 backdrop-blur-sm">
+                  <section role="dialog" aria-modal="true" aria-labelledby={`submission-title-${task.taskId}`} className="max-h-full w-full max-w-xl overflow-y-auto rounded-[1.75rem] border border-white bg-white p-5 shadow-2xl sm:p-6">
+                    <div className="flex items-center justify-between gap-4">
+                      <h4 id={`submission-title-${task.taskId}`} className="text-xl font-semibold">提交成果</h4>
+                      <button type="button" onClick={() => setShowSubmission(false)} disabled={isSubmitting} className="flex size-9 items-center justify-center rounded-full bg-slate-100 text-sm text-slate-500 disabled:opacity-40" aria-label="关闭提交窗口">×</button>
+                    </div>
+
+                    <div className="mt-5 space-y-4">
+                      <TextField label="文本输入" value={submissionText} onChange={setSubmissionText} placeholder="填写答案、分析结论或成果说明…" />
+                      <label className="block text-xs font-medium text-slate-600">
+                        链接提交
+                        <input type="url" value={submissionLink} onChange={(event) => setSubmissionLink(event.target.value)} placeholder="https://…" className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
+                      </label>
+                      <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-dashed border-blue-200 bg-blue-50/45 px-4 py-4 text-xs text-slate-600">
+                        <span>{submissionFiles.length > 0 ? `已选择 ${submissionFiles.length} 个文件` : "上传图片、截图或文件"}</span>
+                        <span className="font-semibold text-blue-700">选择文件</span>
+                        <input type="file" multiple accept=".pdf,.doc,.docx,.txt,image/*" onChange={(event) => setSubmissionFiles(Array.from(event.target.files ?? []))} className="sr-only" />
+                      </label>
+                    </div>
+
+                    <div className="mt-6 flex justify-end">
+                      <button type="button" disabled={!canSubmitEvidence || busyAction !== null} onClick={() => void submitTaskEvidence()} className="inline-flex h-11 min-w-24 items-center justify-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white disabled:opacity-35">
+                        {isSubmitting ? "提交中…" : "提交"}
+                      </button>
+                    </div>
+                  </section>
+                  </div>
+              ) : null}
+
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function TextField({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (value: string) => void; placeholder: string }) {
+  return (
+    <label className="text-xs font-medium text-slate-600">
+      {label}
+      <textarea value={value} onChange={(event) => onChange(event.target.value)} rows={3} maxLength={500} placeholder={placeholder} className="mt-1.5 w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm leading-6 text-slate-700 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
+    </label>
+  );
+}

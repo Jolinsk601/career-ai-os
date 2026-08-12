@@ -1,0 +1,296 @@
+"use client";
+
+import Link from "next/link";
+import { useSyncExternalStore, type ReactNode } from "react";
+
+import {
+  getCareerWorkspaceSnapshot,
+  loadAbilityProgress,
+  loadCareerAssets,
+  loadCareerProfileCalibration,
+  loadDailyTasks,
+  loadGrowthRoadmap,
+  loadResumeProfileDraft,
+  loadSelectedCareerGoal,
+  loadUserProfile,
+} from "@/lib/career-session-storage";
+import { calculateCareerMatchMetrics } from "@/lib/career-match-metrics";
+import { getRoadmapCurrentDay } from "@/lib/growth-roadmap-planning";
+import type { CareerState } from "@/types/career-state";
+
+interface CareerHomeGateProps {
+  children: ReactNode;
+}
+
+const careerStateLabels: Record<CareerState, string> = {
+  exploring: "探索职业方向",
+  "career-change": "准备职业转型",
+  "career-growth": "在职成长",
+  "job-seeking": "寻找下一份工作",
+};
+
+function subscribeToSessionStorage(onStoreChange: () => void): () => void {
+  window.addEventListener("storage", onStoreChange);
+  return () => window.removeEventListener("storage", onStoreChange);
+}
+
+function getServerSessionSnapshot(): string {
+  return "";
+}
+
+export function CareerHomeGate({ children }: CareerHomeGateProps) {
+  const sessionSnapshot = useSyncExternalStore(
+    subscribeToSessionStorage,
+    getCareerWorkspaceSnapshot,
+    getServerSessionSnapshot,
+  );
+  const profile = sessionSnapshot ? loadUserProfile() : null;
+  const goal = sessionSnapshot ? loadSelectedCareerGoal() : null;
+
+  if (!sessionSnapshot || !profile || goal?.profileId !== profile.id) {
+    return children;
+  }
+
+  const calibration = loadCareerProfileCalibration();
+  const resume = loadResumeProfileDraft();
+  const roadmap = loadGrowthRoadmap();
+  const tasks = (loadDailyTasks() ?? []).filter(
+    (task) => task.profileId === profile.id && task.goalId === goal.goalId,
+  );
+  const abilityProgress = (loadAbilityProgress() ?? []).filter(
+    (progress) =>
+      progress.profileId === profile.id && progress.goalId === goal.goalId,
+  );
+  const careerAssets = loadCareerAssets().filter(
+    (asset) =>
+      asset.profileId === profile.id && asset.goalId === goal.goalId,
+  );
+  const currentStage = roadmap?.stages.find(
+    (stage) => stage.stageId === roadmap.currentStage,
+  );
+  const currentStageIndex = roadmap?.stages.findIndex(
+    (stage) => stage.stageId === roadmap.currentStage,
+  ) ?? -1;
+  const currentDay = roadmap ? getRoadmapCurrentDay(roadmap) : null;
+  const pendingTask = tasks.find((task) => task.status !== "completed") ?? null;
+  const completedTaskCount = tasks.filter(
+    (task) => task.status === "completed",
+  ).length;
+  const displayName = profile.displayName?.trim() || "职引用户";
+  const abilityTags = (
+    calibration?.profileId === profile.id && calibration.goalId === goal.goalId
+      ? calibration.currentAbilityTags
+      : profile.abilityTags
+  ).slice(0, 6);
+  const hasResume =
+    resume?.profileId === profile.id && resume.goalId === goal.goalId;
+  const abilityMatchScore =
+    calibration?.profileId === profile.id && calibration.goalId === goal.goalId
+      ? calibration.targetMatchScore
+      : calculateCareerMatchMetrics(profile, goal).matchScore;
+
+  const quickNavigation = [
+    {
+      title: "任务中心",
+      description: `${completedTaskCount} 项任务已完成`,
+      href: "/daily-tasks",
+      index: "01",
+      tone: "blue" as const,
+    },
+    {
+      title: "能力成长中心",
+      description: `${abilityProgress.length} 条能力变化记录`,
+      href: "/ability-growth",
+      index: "02",
+      tone: "emerald" as const,
+    },
+    {
+      title: "资产中心",
+      description:
+        careerAssets.length > 0
+          ? `${careerAssets.length} 项职业资产已沉淀`
+          : "沉淀任务作品与能力证明",
+      href: "/career-assets",
+      index: "03",
+      tone: "amber" as const,
+    },
+    {
+      title: "成长路线",
+      description: roadmap
+        ? `${roadmap.stages.length} 个阶段已规划`
+        : "系统将在档案校准后自动同步",
+      href: "/growth-roadmap",
+      index: "04",
+      tone: "violet" as const,
+    },
+    {
+      title: "AI 职业教练 Agent",
+      description: "围绕目标与成长状态获得建议",
+      href: "/career-coach",
+      index: "05",
+      tone: "dark" as const,
+    },
+  ];
+
+  return (
+    <main className="relative min-h-svh overflow-hidden bg-[#f6f8fc] text-slate-950">
+      <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+        <div className="absolute -left-32 top-20 size-96 rounded-full bg-cyan-200/30 blur-3xl" />
+        <div className="absolute -right-40 -top-28 size-[32rem] rounded-full bg-violet-200/35 blur-3xl" />
+        <div className="absolute inset-0 bg-[linear-gradient(rgba(15,23,42,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(15,23,42,0.03)_1px,transparent_1px)] bg-[size:48px_48px] [mask-image:linear-gradient(to_bottom,black,transparent_90%)]" />
+      </div>
+
+      <div className="relative mx-auto w-full max-w-7xl px-5 py-5 sm:px-8 lg:px-12">
+        <header className="flex items-center justify-between">
+          <Link href="/" className="flex items-center gap-3" aria-label="职引 Career OS 首页">
+            <div className="relative flex size-10 items-center justify-center rounded-xl bg-slate-950 text-white shadow-lg shadow-slate-950/15">
+              <span aria-hidden="true">✦</span>
+              <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-[#f6f8fc] bg-cyan-400" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold">职引</p>
+              <p className="text-[10px] uppercase tracking-[0.22em] text-slate-400">AI Career OS</p>
+            </div>
+          </Link>
+          <span className="rounded-full border border-white/90 bg-white/70 px-3 py-2 text-xs font-medium text-slate-500 shadow-sm backdrop-blur-xl">成长工作台</span>
+        </header>
+
+        <section className="pb-6 pt-5" aria-labelledby="dashboard-title">
+          <div className="flex items-end justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold tracking-[0.18em] text-blue-600">CAREER OS DASHBOARD</p>
+              <h1 id="dashboard-title" className="mt-1.5 text-3xl font-semibold tracking-[-0.035em]">职业成长工作台</h1>
+            </div>
+            <Link href="/career-goals" className="text-xs font-semibold text-blue-600 hover:text-blue-700">调整职业目标 →</Link>
+          </div>
+
+          <section className="mt-4 rounded-[2rem] border border-white/90 bg-white/80 p-5 shadow-[0_24px_70px_-35px_rgba(30,41,59,0.3)] backdrop-blur-2xl sm:p-6" aria-labelledby="career-status-title">
+            <div className="grid gap-5 lg:grid-cols-[1.15fr_1fr] lg:items-center">
+              <div className="flex items-start gap-4">
+                <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-slate-950 text-lg font-semibold text-white">{displayName.slice(0, 1)}</div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 id="career-status-title" className="text-xl font-semibold">{displayName}</h2>
+                    <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-semibold text-blue-700">{careerStateLabels[profile.careerState]}</span>
+                  </div>
+                  <p className="mt-1 text-sm text-slate-500">{profile.currentRole ?? profile.headline}</p>
+                  <div className="mt-4 flex flex-wrap gap-2" aria-label="当前能力标签">
+                    {abilityTags.length > 0 ? abilityTags.map((ability) => (
+                      <span key={ability.id} className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-medium text-slate-600">{ability.name} · Lv{ability.level}</span>
+                    )) : <span className="text-xs text-slate-400">等待完善职业档案后识别能力标签</span>}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <StatusItem label="目标岗位" value={goal.roleName} />
+                <StatusItem label="目标周期" value={roadmap ? `${roadmap.targetDurationDays} 天` : profile.careerPreference.targetPeriod ?? "待设置"} />
+                <StatusItem label="当前阶段" value={currentStage?.stageName ?? "系统同步中"} />
+                <StatusItem label="能力匹配度" value={`${Math.round(abilityMatchScore * 100)}%`} />
+              </div>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+              <p className="text-xs text-slate-400">简历用于校准真实经历、项目和能力证据。</p>
+              <Link href="/career-profile?mode=resume" className="inline-flex h-10 items-center rounded-xl bg-slate-950 px-4 text-xs font-semibold text-white hover:bg-slate-800">{hasResume ? "更新简历与职业画像" : "上传简历，完善职业画像"}</Link>
+            </div>
+          </section>
+
+          <div className="mt-4 grid gap-4 lg:grid-cols-2">
+            <Link href="/growth-roadmap" className="group rounded-[1.75rem] border border-violet-100 bg-violet-50/75 p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-xs font-semibold text-violet-600">成长路线</p>
+                  <h2 className="mt-2 text-xl font-semibold">{currentStage?.stageName ?? "成长路线同步中"}</h2>
+                  <p className="mt-2 line-clamp-2 text-sm leading-6 text-slate-500">{currentStage?.objective ?? "完善职业档案后，系统会自动生成目标路径。"}</p>
+                </div>
+                <span className="text-violet-500 transition-transform group-hover:translate-x-0.5">→</span>
+              </div>
+              {roadmap ? (
+                <div className="mt-4">
+                  <div className="flex flex-wrap items-center gap-1.5" aria-label="成长阶段路径">
+                    {roadmap.stages.map((stage, index) => (
+                      <div key={stage.stageId} className="flex items-center gap-1.5">
+                        <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${stage.stageId === roadmap.currentStage ? "bg-violet-600 text-white" : "bg-white/80 text-violet-700"}`}>
+                          {stage.stageName}
+                        </span>
+                        {index < roadmap.stages.length - 1 ? <span className="text-xs text-violet-300">→</span> : null}
+                      </div>
+                    ))}
+                  </div>
+                  <p className="mt-3 text-xs font-semibold text-violet-700">阶段 {currentStageIndex + 1} / {roadmap.stages.length} · Day {currentDay} / {roadmap.targetDurationDays}</p>
+                </div>
+              ) : (
+                <p className="mt-4 text-xs font-semibold text-violet-700">等待职业档案校准</p>
+              )}
+            </Link>
+
+            <Link href="/daily-tasks" className="group rounded-[1.75rem] border border-cyan-100 bg-cyan-50/75 p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-xs font-semibold text-cyan-700">今日任务</p>
+                  <h2 className="mt-2 text-xl font-semibold">{pendingTask?.title ?? "当前阶段尚无待办任务"}</h2>
+                  <p className="mt-2 line-clamp-2 text-sm leading-6 text-slate-500">{pendingTask?.description ?? "Task Agent 将根据当前阶段安排下一步行动。"}</p>
+                </div>
+                <span className="text-cyan-600 transition-transform group-hover:translate-x-0.5">→</span>
+              </div>
+              <p className="mt-4 text-xs font-semibold text-cyan-800">{pendingTask ? `预计 ${pendingTask.estimatedTime}` : "进入任务中心查看当前阶段任务"}</p>
+            </Link>
+          </div>
+
+          <section className="mt-4" aria-labelledby="quick-navigation-title">
+            <div className="flex items-center justify-between gap-4">
+              <h2 id="quick-navigation-title" className="text-base font-semibold">快速导航</h2>
+              <p className="text-xs text-slate-400">进入对应工作空间</p>
+            </div>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              {quickNavigation.map((item) => <QuickNavigationCard key={item.title} {...item} />)}
+            </div>
+          </section>
+        </section>
+      </div>
+    </main>
+  );
+}
+
+function StatusItem({ label, value }: { label: string; value: string }) {
+  return (
+    <dl className="rounded-2xl bg-slate-50 px-4 py-3">
+      <dt className="text-[10px] text-slate-400">{label}</dt>
+      <dd className="mt-1 text-sm font-semibold text-slate-900">{value}</dd>
+    </dl>
+  );
+}
+
+function QuickNavigationCard({
+  title,
+  description,
+  href,
+  index,
+  tone,
+}: {
+  title: string;
+  description: string;
+  href: string;
+  index: string;
+  tone: "blue" | "emerald" | "amber" | "violet" | "dark";
+}) {
+  const styles = {
+    blue: "border-blue-100 bg-blue-50/75 text-blue-700",
+    emerald: "border-emerald-100 bg-emerald-50/75 text-emerald-700",
+    amber: "border-amber-100 bg-amber-50/75 text-amber-700",
+    violet: "border-violet-100 bg-violet-50/75 text-violet-700",
+    dark: "border-slate-900 bg-slate-950 text-cyan-300",
+  };
+  const isDark = tone === "dark";
+
+  return (
+    <Link href={href} className={`group rounded-2xl border p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${styles[tone]}`}>
+      <div className="flex items-center justify-between">
+        <span className={`text-[10px] font-semibold ${isDark ? "text-cyan-300" : ""}`}>{index}</span>
+        <span className={isDark ? "text-white" : "text-slate-400"}>→</span>
+      </div>
+      <h3 className={`mt-3 text-sm font-semibold ${isDark ? "text-white" : "text-slate-950"}`}>{title}</h3>
+      <p className={`mt-1 text-xs leading-5 ${isDark ? "text-white/55" : "text-slate-500"}`}>{description}</p>
+    </Link>
+  );
+}
