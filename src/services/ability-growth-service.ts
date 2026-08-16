@@ -67,6 +67,7 @@ export function applyAbilityProgressToProfile(
 
     abilityTags.push({
       id: progress.abilityId,
+      competencyId: null,
       name: progress.abilityName,
       category: "domain",
       level: progress.currentLevel,

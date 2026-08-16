@@ -4,9 +4,13 @@ import Link from "next/link";
 import { useMemo, useSyncExternalStore } from "react";
 
 import { BackButton } from "@/components/back-button";
+import { isCareerGapAnalysisCurrent } from "@/lib/career-gap-context";
 import {
+  loadActiveTargetRoleProfile,
   getCareerWorkspaceSnapshot,
   loadCareerAssets,
+  loadCareerGapAnalysis,
+  loadCareerProfileCalibration,
   loadGrowthRecord,
   loadSelectedCareerGoal,
   loadUserProfile,
@@ -59,10 +63,20 @@ export default function CareerAssetsPage() {
       return { status: "missing-context" };
     }
 
+    const gapAnalysis = loadCareerGapAnalysis();
+    const currentGapAnalysis = isCareerGapAnalysisCurrent(
+      gapAnalysis,
+      goal.goalId,
+      loadActiveTargetRoleProfile(goal.goalId),
+      loadCareerProfileCalibration(),
+    )
+      ? gapAnalysis
+      : null;
     const abilityProfile = buildAbilityProfile(
       profile,
       goal,
       loadGrowthRecord(),
+      currentGapAnalysis,
     );
     const abilityIdByName = new Map(
       abilityProfile.abilities.map((ability) => [

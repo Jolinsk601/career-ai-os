@@ -1,145 +1,381 @@
-import { mockRoleCatalog } from "@/data/mock-role-catalog";
-import type {
-  AbilityImportance,
-  AbilityLevel,
-} from "@/types/ability";
+import type { AbilityTag } from "@/types/ability";
 import type {
   AbilityGap,
   CurrentAbility,
+  GapLevel,
   GapPriority,
   RequiredCareerAbility,
 } from "@/types/career-analysis";
+import type { Evidence } from "@/types/career-competency";
 import type { CareerGoal } from "@/types/career-goal";
+import type { CareerProfileCalibration } from "@/types/career-profile";
+import type { TargetRoleProfile } from "@/types/jd-analysis";
 import type { UserProfile } from "@/types/user-profile";
+import {
+  abilityLevelToCompetencyLevel,
+  competencyLevelToRank,
+} from "@/utils/careerCompetency";
 
-const importanceWeights: Record<AbilityImportance, number> = {
-  high: 3,
-  medium: 2,
-  low: 1,
+const priorityRanks: Record<GapPriority, number> = {
+  P0: 0,
+  P1: 1,
+  P2: 2,
+  P3: 3,
 };
 
-const priorityWeights: Record<GapPriority, number> = {
-  high: 3,
-  medium: 2,
-  low: 1,
+const gapLevelRanks: Record<GapLevel, number> = {
+  large: 0,
+  medium: 1,
+  small: 2,
+  none: 3,
 };
-
-function getPriority(
-  gapLevel: number,
-  importance: AbilityImportance,
-): GapPriority {
-  if (importance === "high" && gapLevel >= 2) return "high";
-  if (gapLevel >= 1) return "medium";
-  return "low";
-}
-
-function roundScore(score: number): number {
-  return Number(Math.min(1, Math.max(0, score)).toFixed(2));
-}
 
 export interface CareerMatchMetrics {
   currentAbilities: CurrentAbility[];
   requiredAbilities: RequiredCareerAbility[];
   abilityGaps: AbilityGap[];
   priorityOrder: string[];
-  /** 已有能力占目标岗位总要求的加权比例。 */
+  /** 仅覆盖 assessed 项，不代表 Offer 概率或市场竞争力。 */
   matchScore: number;
-  /** 待提升能力占目标岗位总要求的加权比例。 */
   gapScore: number;
+  summary: {
+    assessedCount: number;
+    totalCount: number;
+    coreGapCount: number;
+    unknownCount: number;
+  };
 }
 
-/** 职业画像与 Gap 页面共用的唯一匹配口径，保证二者严格互补。 */
-export function calculateCareerMatchMetrics(
-  userProfile: UserProfile,
-  selectedCareerGoal: CareerGoal,
-): CareerMatchMetrics {
-  const targetRole = mockRoleCatalog.find(
-    (role) =>
-      role.id ===
-      (selectedCareerGoal.templateGoalId ?? selectedCareerGoal.goalId),
+function getGapLevel(levelDiff: number): GapLevel {
+  if (levelDiff <= 0) return "none";
+  if (levelDiff === 1) return "small";
+  if (levelDiff === 2) return "medium";
+  return "large";
+}
+
+function getGapScore(gapLevel: GapLevel): number {
+  if (gapLevel === "large") return 3;
+  if (gapLevel === "medium") return 2;
+  if (gapLevel === "small") return 1;
+  return 0;
+}
+
+function getPriority(priorityScore: number): GapPriority {
+  if (priorityScore >= 8) return "P0";
+  if (priorityScore >= 4) return "P1";
+  if (priorityScore >= 2) return "P2";
+  return "P3";
+}
+
+function truncateSummary(value: string, maxLength = 100): string {
+  const normalized = value.replace(/\s+/g, " ").trim();
+  const characters = Array.from(normalized);
+  return characters.length <= maxLength
+    ? normalized
+    : `${characters.slice(0, maxLength - 1).join("")}…`;
+}
+
+function summarizeEvidence(evidenceText: readonly string[]): string {
+  const firstEvidence = evidenceText.find((item) => item.trim());
+  if (!firstEvidence) {
+    return "当前能力已有等级评估，但可展示的项目或经历证据摘要暂不可用。";
+  }
+
+  const normalized = firstEvidence.replace(/\s+/g, " ").trim();
+  const traceableEvidence = normalized.match(/^来自(.+?)中的[“\"](.+)[”\"]$/);
+  if (traceableEvidence) {
+    const [, context, action] = traceableEvidence;
+    return truncateSummary(`${context}：${action}`);
+  }
+
+  return truncateSummary(
+    normalized.replace(/^当前判断参考[：:]\s*/, ""),
   );
-  const catalogRequirementByName = new Map(
-    mockRoleCatalog.flatMap((role) =>
-      role.requirements.map(
-        (requirement) => [requirement.name, requirement] as const,
-      ),
-    ),
+}
+
+function buildFallbackExplanation(
+  gap: Pick<
+    AbilityGap,
+    | "assessmentStatus"
+    | "competencyName"
+    | "currentLevel"
+    | "targetLevel"
+    | "gapLevel"
+    | "evidenceText"
+    | "jdEvidenceCriteria"
+    | "jdReasoning"
+  >,
+): Pick<
+  AbilityGap,
+  "reasoning" | "evidenceSummary" | "improvementStrategy"
+> {
+  if (gap.assessmentStatus === "unknown") {
+    const jdReasoning = truncateSummary(
+      gap.jdReasoning || `岗位要求具备${gap.competencyName}`,
+    ).replace(/[。；，、\s]+$/g, "");
+    return {
+      reasoning: `${jdReasoning}；当前缺少对应能力评估结果。`,
+      evidenceSummary: `当前简历或项目材料中暂无足够的${gap.competencyName}相关案例，暂无法评估该能力。`,
+      improvementStrategy:
+        gap.jdEvidenceCriteria.length > 0
+          ? `补充能够验证“${truncateSummary(gap.jdEvidenceCriteria[0], 60)}”的项目案例或作品证据。`
+          : `补充与“${gap.competencyName}”相关的项目案例、具体动作和效果验证。`,
+    };
+  }
+
+  return {
+    reasoning:
+      gap.gapLevel === "none"
+        ? `当前评估为 ${gap.currentLevel}，已达到岗位要求 ${gap.targetLevel}。`
+        : `当前评估为 ${gap.currentLevel}，岗位要求为 ${gap.targetLevel}，存在可确定的等级差距。`,
+    evidenceSummary: summarizeEvidence(gap.evidenceText),
+    improvementStrategy:
+      gap.gapLevel === "none"
+        ? "继续沉淀可展示成果，保持该能力的证据有效性。"
+        : gap.jdEvidenceCriteria.length > 0
+          ? `优先形成能够满足“${gap.jdEvidenceCriteria[0]}”的能力证明。`
+          : `围绕“${gap.competencyName}”补充岗位要求对应的能力证明。`,
+  };
+}
+
+function indexAbilitiesByCompetencyId(
+  abilityTags: readonly AbilityTag[],
+): Map<string, AbilityTag> {
+  const result = new Map<string, AbilityTag>();
+  for (const ability of abilityTags) {
+    if (!ability.competencyId) {
+      console.warn(
+        `[CareerGap] ignored ability without competencyId ${JSON.stringify({
+          abilityId: ability.id,
+          abilityName: ability.name,
+        })}`,
+      );
+      continue;
+    }
+    if (result.has(ability.competencyId)) {
+      console.warn(
+        `[CareerGap] ignored duplicate competencyId ${JSON.stringify({
+          competencyId: ability.competencyId,
+          abilityId: ability.id,
+        })}`,
+      );
+      continue;
+    }
+    result.set(ability.competencyId, ability);
+  }
+  return result;
+}
+
+function getAssessmentEvidence(
+  competencyId: string,
+  calibration?: CareerProfileCalibration | null,
+): Evidence[] {
+  return (
+    calibration?.abilityAssessments.find(
+      (assessment) => assessment.competencyId === competencyId,
+    )?.evidence ?? []
   );
-  const goalRequirements =
-    targetRole?.requirements ??
-    selectedCareerGoal.requiredAbilities.map(
-      (abilityName) =>
-        catalogRequirementByName.get(abilityName) ?? {
-          name: abilityName,
-          category: "domain" as const,
-          targetLevel: 3 as const,
-          importance: "medium" as const,
-        },
-    );
-  const requiredAbilities: RequiredCareerAbility[] = goalRequirements.map(
-    (requirement) => ({
-      abilityName: requirement.name,
-      requiredLevel: requirement.targetLevel,
-      importance: requirement.importance,
-    }),
-  );
-  const currentLevelByAbility = new Map(
-    userProfile.abilityTags.map((ability) => [
-      ability.name.toLocaleLowerCase(),
-      ability.level,
+}
+
+function indexAssessmentsByCompetencyId(
+  calibration?: CareerProfileCalibration | null,
+) {
+  return new Map(
+    (calibration?.abilityAssessments ?? []).map((assessment) => [
+      assessment.competencyId,
+      assessment,
     ]),
   );
-  const currentAbilities = userProfile.abilityTags.map((ability) => ({
-    ability: ability.name,
-    currentLevel: ability.level,
-  }));
-  const abilityGaps: AbilityGap[] = requiredAbilities.map((requirement) => {
-    const currentLevel =
-      currentLevelByAbility.get(requirement.abilityName.toLocaleLowerCase()) ??
-      1;
-    const gapLevel = Math.max(0, requirement.requiredLevel - currentLevel);
-    return {
-      ability: requirement.abilityName,
-      currentLevel: currentLevel as AbilityLevel,
-      targetLevel: requirement.requiredLevel,
-      gapLevel,
-      priority: getPriority(gapLevel, requirement.importance),
-    };
-  });
-  const weightedTarget = requiredAbilities.reduce(
-    (total, requirement) =>
-      total +
-      requirement.requiredLevel * importanceWeights[requirement.importance],
-    0,
+}
+
+function sortGaps(gaps: AbilityGap[]): AbilityGap[] {
+  return gaps
+    .map((gap, index) => ({ gap, index }))
+    .toSorted((left, right) => {
+      if (left.gap.assessmentStatus !== right.gap.assessmentStatus) {
+        if (left.gap.assessmentStatus === "unknown") return 1;
+        if (right.gap.assessmentStatus === "unknown") return -1;
+      }
+      if (left.gap.priority !== right.gap.priority) {
+        if (left.gap.priority === null) return 1;
+        if (right.gap.priority === null) return -1;
+        return priorityRanks[left.gap.priority] - priorityRanks[right.gap.priority];
+      }
+      if (left.gap.gapLevel !== right.gap.gapLevel) {
+        if (left.gap.gapLevel === null) return 1;
+        if (right.gap.gapLevel === null) return -1;
+        return gapLevelRanks[left.gap.gapLevel] - gapLevelRanks[right.gap.gapLevel];
+      }
+      return left.index - right.index;
+    })
+    .map(({ gap }) => gap);
+}
+
+/**
+ * Career Gap V1 确定性计算。
+ * 目标要求只来自当前生效 JD，能力 join 只使用 competencyId。
+ */
+export function calculateCareerMatchMetrics(
+  userProfile: UserProfile,
+  _selectedCareerGoal: CareerGoal,
+  targetRoleProfile?: TargetRoleProfile | null,
+  calibration?: CareerProfileCalibration | null,
+): CareerMatchMetrics {
+  if (!targetRoleProfile) {
+    throw new Error("CAREER_GAP_ACTIVE_JD_REQUIRED");
+  }
+
+  const abilityByCompetencyId = indexAbilitiesByCompetencyId(
+    userProfile.abilityTags,
   );
-  const weightedCurrent = requiredAbilities.reduce((total, requirement) => {
-    const currentLevel =
-      currentLevelByAbility.get(requirement.abilityName.toLocaleLowerCase()) ??
-      1;
-    return (
-      total +
-      Math.min(currentLevel, requirement.requiredLevel) *
-        importanceWeights[requirement.importance]
+  const assessmentByCompetencyId = indexAssessmentsByCompetencyId(calibration);
+  const requiredAbilities: RequiredCareerAbility[] =
+    targetRoleProfile.analysis.competencies.map((requirement) => ({
+      competencyId: requirement.competencyId,
+      competencyName: requirement.competencyName,
+      abilityName: requirement.competencyName,
+      requiredLevel: requirement.requiredLevel,
+      requirementType: requirement.requirementType,
+      evidenceCriteria: [...requirement.evidenceCriteria],
+      reasoning: requirement.reasoning,
+    }));
+  const abilityGaps = sortGaps(requiredAbilities.map((requirement) => {
+    const currentAbility = abilityByCompetencyId.get(requirement.competencyId);
+    const currentAssessment = assessmentByCompetencyId.get(
+      requirement.competencyId,
+    );
+    const evidence = getAssessmentEvidence(
+      requirement.competencyId,
+      calibration,
+    );
+    const evidenceText =
+      currentAbility?.evidence ?? evidence.map((item) => item.statement);
+
+    if (
+      currentAssessment?.assessmentStatus === "unknown" ||
+      (!currentAbility && !currentAssessment)
+    ) {
+      const deterministicGap: AbilityGap = {
+        competencyId: requirement.competencyId,
+        competencyName: requirement.competencyName,
+        ability: requirement.competencyName,
+        requirementType: requirement.requirementType,
+        currentLevel: null,
+        targetLevel: requirement.requiredLevel,
+        assessmentStatus: "unknown",
+        levelDiff: null,
+        gapLevel: null,
+        priorityScore: null,
+        priority: null,
+        evidence,
+        evidenceText,
+        jdEvidenceCriteria: [...requirement.evidenceCriteria],
+        jdReasoning: requirement.reasoning,
+        reasoning: null,
+        evidenceSummary: null,
+        improvementStrategy: null,
+        explanationSource: "fallback",
+      };
+      return { ...deterministicGap, ...buildFallbackExplanation(deterministicGap) };
+    }
+
+    const currentLevel = currentAbility
+      ? abilityLevelToCompetencyLevel(currentAbility.level)
+      : currentAssessment?.assessmentStatus === "assessed" ||
+          currentAssessment?.assessmentStatus === "not_capable"
+        ? currentAssessment.level
+        : null;
+    if (currentLevel === null) {
+      throw new Error(
+        `CAREER_GAP_INVALID_ASSESSMENT:${requirement.competencyId}`,
+      );
+    }
+    const levelDiff =
+      competencyLevelToRank(requirement.requiredLevel) -
+      competencyLevelToRank(currentLevel);
+    const gapLevel = getGapLevel(levelDiff);
+    const priorityScore =
+      (requirement.requirementType === "required" ? 4 : 1) *
+      getGapScore(gapLevel);
+    const deterministicGap: AbilityGap = {
+      competencyId: requirement.competencyId,
+      competencyName: requirement.competencyName,
+      ability: requirement.competencyName,
+      requirementType: requirement.requirementType,
+      currentLevel,
+      targetLevel: requirement.requiredLevel,
+      assessmentStatus:
+        currentAssessment?.assessmentStatus === "not_capable"
+          ? "not_capable"
+          : "assessed",
+      levelDiff,
+      gapLevel,
+      priorityScore,
+      priority: getPriority(priorityScore),
+      evidence,
+      evidenceText,
+      jdEvidenceCriteria: [...requirement.evidenceCriteria],
+      jdReasoning: requirement.reasoning,
+      reasoning: null,
+      evidenceSummary: null,
+      improvementStrategy: null,
+      explanationSource: "fallback",
+    };
+    return { ...deterministicGap, ...buildFallbackExplanation(deterministicGap) };
+  }));
+
+  const currentAbilities: CurrentAbility[] = abilityGaps.flatMap((gap) => {
+    if (gap.currentLevel === null) return [];
+    const ability = abilityByCompetencyId.get(gap.competencyId);
+    const assessment = assessmentByCompetencyId.get(gap.competencyId);
+    return [{
+      competencyId: gap.competencyId,
+      ability: gap.competencyName,
+      currentLevel: gap.currentLevel,
+      confidence: ability?.confidence ?? assessment?.confidence ?? 0,
+      evidence: gap.evidence,
+      evidenceText: gap.evidenceText,
+    }];
+  });
+
+  const assessedGaps = abilityGaps.filter(
+    (gap) => gap.assessmentStatus !== "unknown",
+  );
+  const earned = assessedGaps.reduce((total, gap) => {
+    if (gap.currentLevel === null) return total;
+    return total + Math.min(
+      competencyLevelToRank(gap.currentLevel),
+      competencyLevelToRank(gap.targetLevel),
     );
   }, 0);
-  const matchScore =
-    weightedTarget === 0 ? 0.5 : roundScore(weightedCurrent / weightedTarget);
-  const gapScore = roundScore(1 - matchScore);
-  const priorityOrder = abilityGaps
-    .filter((gap) => gap.gapLevel > 0)
-    .sort(
-      (left, right) =>
-        priorityWeights[right.priority] - priorityWeights[left.priority] ||
-        right.gapLevel - left.gapLevel,
-    )
-    .map((gap) => gap.ability);
+  const possible = assessedGaps.reduce(
+    (total, gap) => total + competencyLevelToRank(gap.targetLevel),
+    0,
+  );
+  const matchScore = possible === 0 ? 0 : Number((earned / possible).toFixed(2));
+  const gapScore = possible === 0 ? 0 : Number((1 - matchScore).toFixed(2));
+  const summary = {
+    assessedCount: assessedGaps.length,
+    totalCount: abilityGaps.length,
+    coreGapCount: abilityGaps.filter(
+      (gap) =>
+        (gap.priority === "P0" || gap.priority === "P1") &&
+        gap.gapLevel !== "none",
+    ).length,
+    unknownCount: abilityGaps.filter(
+      (gap) => gap.assessmentStatus === "unknown",
+    ).length,
+  };
 
   return {
     currentAbilities,
     requiredAbilities,
     abilityGaps,
-    priorityOrder,
+    priorityOrder: abilityGaps
+      .filter((gap) => gap.gapLevel !== null && gap.gapLevel !== "none")
+      .map((gap) => gap.competencyName),
     matchScore,
     gapScore,
+    summary,
   };
 }

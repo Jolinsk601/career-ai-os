@@ -4,8 +4,11 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { BackButton } from "@/components/back-button";
+import { isCareerGapAnalysisCurrent } from "@/lib/career-gap-context";
 import {
+  loadActiveTargetRoleProfile,
   loadCareerGapAnalysis,
+  loadCareerProfileCalibration,
   loadDailyTasks,
   loadGrowthRecord,
   loadGrowthRoadmap,
@@ -16,7 +19,9 @@ import {
   saveAbilityProgress,
   saveCareerAsset,
   saveDailyTasks,
+  saveCompletedCapabilities,
   saveGrowthRecord,
+  saveGrowthRoadmap,
   saveLearningPreference,
   saveTaskHistory,
   saveUserProfile,
@@ -26,6 +31,7 @@ import { applyAbilityProgressToProfile } from "@/services/ability-growth-service
 import { createCareerAssetFromTask } from "@/services/career-asset-service";
 import { taskPlannerAgent } from "@/services/daily-task";
 import { recordTaskGrowth } from "@/services/growth-record-service";
+import { acceptCurrentRoadmapStage } from "@/services/growth-roadmap-lifecycle-service";
 import {
   buildTaskAgentContext,
   getScopedGrowthRecord,
@@ -70,6 +76,9 @@ type DailyTasksPageState =
   | { status: "missing-goal" }
   | { status: "missing-gap" }
   | { status: "missing-roadmap" }
+  | { status: "roadmap-planning" }
+  | { status: "roadmap-adjusting" }
+  | { status: "roadmap-completed" }
   | { status: "error" }
   | ReadyState;
 
@@ -129,12 +138,28 @@ export default function DailyTasksPage() {
         return setPageState({ status: "missing-goal" });
       }
       const gapAnalysis = loadCareerGapAnalysis();
-      if (!gapAnalysis || gapAnalysis.goalId !== goal.goalId) {
+      if (
+        !isCareerGapAnalysisCurrent(
+          gapAnalysis,
+          goal.goalId,
+          loadActiveTargetRoleProfile(goal.goalId),
+          loadCareerProfileCalibration(),
+        )
+      ) {
         return setPageState({ status: "missing-gap" });
       }
       const roadmap = loadGrowthRoadmap();
       if (!roadmap || roadmap.goalId !== goal.goalId) {
         return setPageState({ status: "missing-roadmap" });
+      }
+      if (roadmap.roadmapStatus === "adjusting") {
+        return setPageState({ status: "roadmap-adjusting" });
+      }
+      if (roadmap.roadmapStatus === "planning") {
+        return setPageState({ status: "roadmap-planning" });
+      }
+      if (roadmap.roadmapStatus === "completed") {
+        return setPageState({ status: "roadmap-completed" });
       }
 
       const taskHistory = getScopedTaskHistory(
@@ -337,17 +362,45 @@ export default function DailyTasksPage() {
         analysis,
       );
 
-      saveDailyTasks(tasks);
+      const currentStageTasks = tasks.filter(
+        (task) => task.stageId === pageState.roadmap.currentStage,
+      );
+      const stageAccepted =
+        currentStageTasks.length > 0 &&
+        currentStageTasks.every((task) => task.status === "completed") &&
+        currentStageTasks.some(
+          (task) => task.feedbackAnalysis?.stageReady === true,
+        );
+      const roadmap = stageAccepted
+        ? acceptCurrentRoadmapStage(
+            pageState.roadmap,
+            profile.abilityTags,
+            analysis.summary,
+          )
+        : pageState.roadmap;
+      const stageChanged = roadmap.currentStage !== pageState.roadmap.currentStage;
+
+      saveDailyTasks(stageChanged ? [] : tasks);
       saveTaskHistory(taskHistory);
       saveLearningPreference(learningPreference);
       saveGrowthRecord(growthRecord);
       saveAbilityProgress(progresses);
       if (careerAsset) saveCareerAsset(careerAsset);
       saveUserProfile(profile);
+      if (stageAccepted) {
+        saveGrowthRoadmap(roadmap);
+        saveCompletedCapabilities(roadmap.completedCapabilities);
+      }
+      if (roadmap.roadmapStatus === "completed") {
+        setPageState({ status: "roadmap-completed" });
+        setMessage("全部阶段已通过验收，成长路线已完成。");
+        return true;
+      }
       setPageState({
         ...pageState,
         profile,
-        tasks,
+        roadmap,
+        tasks: stageChanged ? [] : tasks,
         taskHistory,
         learningPreference,
         growthRecord,
@@ -387,6 +440,12 @@ export default function DailyTasksPage() {
           <CenteredMessage title="还没有能力 Gap" description="请先完成目标岗位能力差距分析。" href="/career-gap" action="分析能力 Gap" />
         ) : pageState.status === "missing-roadmap" ? (
           <CenteredMessage title="还没有成长路线" description="请先生成阶段性成长路线。" href="/growth-roadmap" action="查看成长路线" />
+        ) : pageState.status === "roadmap-planning" ? (
+          <CenteredMessage title="成长路线等待确认" description="请先确认并开始执行路线，再由 Task Agent 安排当前阶段任务。" href="/growth-roadmap" action="确认成长路线" />
+        ) : pageState.status === "roadmap-adjusting" ? (
+          <CenteredMessage title="成长路线正在调整" description="调整期间原路线只读，确认或取消调整后可继续执行任务。" href="/growth-roadmap" action="返回成长路线" />
+        ) : pageState.status === "roadmap-completed" ? (
+          <CenteredMessage title="成长路线已完成" description="当前路线已转为只读。你可以返回成长路线查看最终状态。" href="/growth-roadmap" action="查看成长路线" />
         ) : pageState.status === "error" ? (
           <CenteredMessage title="今日任务生成失败" description="当前数据暂时无法形成任务规划。" href="/growth-roadmap" action="返回成长路线" />
         ) : (

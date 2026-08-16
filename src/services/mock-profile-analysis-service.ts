@@ -229,6 +229,7 @@ function inferAbilities(input: ProfileAnalysisInput): AbilityTag[] {
 
     return {
       id: createStableId("ability", rule.name),
+      competencyId: null,
       name: rule.name,
       category: rule.category,
       level: toAbilityLevel((explicitEvidence ? 3 : 2) + (yearsOfExperience >= 5 ? 1 : 0)),
@@ -245,6 +246,7 @@ function inferAbilities(input: ProfileAnalysisInput): AbilityTag[] {
     .map(
       (ability): AbilityTag => ({
         id: createStableId("ability", ability),
+        competencyId: null,
         name: ability,
         category: "transferable",
         level: 3,

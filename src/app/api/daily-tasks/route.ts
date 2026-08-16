@@ -1,6 +1,9 @@
 import { parseDailyTaskGenerationRequest } from "@/lib/daily-task-contract";
 import { deepSeekDailyTaskService } from "@/services/deepseek-daily-task-service";
 import { mockDailyTaskService } from "@/services/daily-task-service";
+import { aiGateway } from "@/services/ai-gateway";
+import { AIUsageError } from "@/services/ai-usage-service";
+import { resolveAIUsagePrincipal } from "@/services/ai-usage-identity";
 
 export const runtime = "nodejs";
 
@@ -18,12 +21,18 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
-    const result = await deepSeekDailyTaskService.generateDailyTasks(
-      input.context,
-      input.options,
+    const principal = await resolveAIUsagePrincipal();
+    const result = await aiGateway.execute(principal, "daily_task", () =>
+      deepSeekDailyTaskService.generateDailyTasks(input.context, input.options),
     );
     return Response.json(result);
-  } catch {
+  } catch (error) {
+    if (error instanceof AIUsageError) {
+      return Response.json(
+        { success: false, error: error.code, message: error.message },
+        { status: 429 },
+      );
+    }
     try {
       const result = await mockDailyTaskService.generateDailyTasks(
         input.context,

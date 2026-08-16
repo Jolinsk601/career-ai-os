@@ -39,7 +39,7 @@ export function buildCareerCoachContext({
 
   const currentStage = roadmap.stages.find(
     (stage) => stage.stageId === roadmap.currentStage,
-  );
+  ) ?? roadmap.completedStages.at(-1);
   if (!currentStage) {
     throw new Error(`未找到当前成长阶段：${roadmap.currentStage}`);
   }
@@ -52,9 +52,14 @@ export function buildCareerCoachContext({
     targetDuration: {
       days: roadmap.targetDurationDays,
       intensity: roadmap.intensity,
-      assessment: roadmap.durationAssessment,
+      assessment: roadmap.durationAssessment.riskMessage,
     },
-    abilityProfile: buildAbilityProfile(userProfile, targetRole, growthRecord),
+    abilityProfile: buildAbilityProfile(
+      userProfile,
+      targetRole,
+      growthRecord,
+      gapAnalysis,
+    ),
     gapAnalysis,
     roadmap,
     currentStage,

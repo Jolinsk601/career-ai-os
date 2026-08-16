@@ -4,8 +4,12 @@ import Link from "next/link";
 import { useMemo, useSyncExternalStore } from "react";
 
 import { BackButton } from "@/components/back-button";
+import { isCareerGapAnalysisCurrent } from "@/lib/career-gap-context";
 import {
+  loadActiveTargetRoleProfile,
   getCareerWorkspaceSnapshot,
+  loadCareerGapAnalysis,
+  loadCareerProfileCalibration,
   loadGrowthRecord,
   loadSelectedCareerGoal,
   loadUserProfile,
@@ -37,9 +41,24 @@ export default function AbilityGrowthPage() {
     const goal = loadSelectedCareerGoal();
     if (!goal || goal.profileId !== profile.id) return { status: "missing-goal" };
 
+    const gapAnalysis = loadCareerGapAnalysis();
+    const currentGapAnalysis = isCareerGapAnalysisCurrent(
+      gapAnalysis,
+      goal.goalId,
+      loadActiveTargetRoleProfile(goal.goalId),
+      loadCareerProfileCalibration(),
+    )
+      ? gapAnalysis
+      : null;
+
     return {
       status: "ready",
-      abilityProfile: buildAbilityProfile(profile, goal, loadGrowthRecord()),
+      abilityProfile: buildAbilityProfile(
+        profile,
+        goal,
+        loadGrowthRecord(),
+        currentGapAnalysis,
+      ),
     };
   }, [sessionSnapshot]);
 

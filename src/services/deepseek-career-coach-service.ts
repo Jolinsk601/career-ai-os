@@ -1,5 +1,5 @@
 import type { AIProvider } from "@/providers/ai-provider";
-import { deepSeekProvider } from "@/providers/deepseek-provider";
+import { aiGatewayProvider } from "@/services/ai-gateway";
 import type {
   CareerCoachAction,
   CareerCoachContext,
@@ -50,7 +50,7 @@ function parseActions(value: unknown): CareerCoachAction[] {
 }
 
 export class DeepSeekCareerCoachService implements CareerCoachService {
-  constructor(private readonly provider: AIProvider = deepSeekProvider) {}
+  constructor(private readonly provider: AIProvider = aiGatewayProvider) {}
 
   async reply(
     context: CareerCoachContext,

@@ -1,6 +1,6 @@
-import { mockCareerGapAnalysisService } from "./career-gap-analysis-service";
+import { careerGapAnalysisV1Service } from "./career-gap-analysis-service";
 import type { CareerGapAnalysisService } from "./career-gap-analysis-service";
 
-/** 未来接入真实模型时，仅替换此处的服务提供者。 */
+/** Gap 等级与优先级始终使用确定性 V1；DeepSeek 只提供解释。 */
 export const careerGapAnalysisService: CareerGapAnalysisService =
-  mockCareerGapAnalysisService;
+  careerGapAnalysisV1Service;

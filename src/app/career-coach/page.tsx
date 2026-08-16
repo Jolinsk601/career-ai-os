@@ -4,14 +4,17 @@ import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore } from "react";
 
 import { BackButton } from "@/components/back-button";
+import { isCareerGapAnalysisCurrent } from "@/lib/career-gap-context";
 import {
   getCareerWorkspaceSnapshot,
   loadCareerAssets,
   loadCareerCoachConversation,
   loadCareerGapAnalysis,
+  loadCareerProfileCalibration,
   loadDailyTasks,
   loadGrowthRecord,
   loadGrowthRoadmap,
+  loadActiveTargetRoleProfile,
   loadSelectedCareerGoal,
   loadTaskHistory,
   loadUserProfile,
@@ -76,13 +79,22 @@ export default function CareerCoachPage() {
     const goal = loadSelectedCareerGoal();
     const gap = loadCareerGapAnalysis();
     const roadmap = loadGrowthRoadmap();
+    const targetRoleProfile = goal
+      ? loadActiveTargetRoleProfile(goal.goalId)
+      : null;
+    const calibration = loadCareerProfileCalibration();
     if (
       !profile ||
       !goal ||
       !gap ||
       !roadmap ||
       goal.profileId !== profile.id ||
-      gap.goalId !== goal.goalId ||
+      !isCareerGapAnalysisCurrent(
+        gap,
+        goal.goalId,
+        targetRoleProfile,
+        calibration,
+      ) ||
       roadmap.goalId !== goal.goalId
     ) {
       return null;

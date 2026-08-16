@@ -1,13 +1,15 @@
-import { calculateCareerMatchMetrics } from "@/lib/career-match-metrics";
 import { createStableId } from "@/lib/career-model-utils";
 import type {
   AbilityGrowthHistoryEntry,
   AbilityProfile,
 } from "@/types/ability-profile";
+import type { AbilityLevel } from "@/types/ability";
 import type { AbilityProgress } from "@/types/ability-progress";
+import type { CareerGapAnalysis } from "@/types/career-analysis";
 import type { CareerGoal } from "@/types/career-goal";
 import type { GrowthRecord } from "@/types/task-agent";
 import type { UserProfile } from "@/types/user-profile";
+import { competencyLevelToRank } from "@/utils/careerCompetency";
 
 function uniqueEvidence(values: readonly string[]): string[] {
   const evidenceByContent = new Map<string, string>();
@@ -47,13 +49,14 @@ export function buildAbilityProfile(
   userProfile: UserProfile,
   careerGoal: CareerGoal,
   growthRecord: GrowthRecord | null,
+  gapAnalysis?: CareerGapAnalysis | null,
 ): AbilityProfile {
-  const metrics = calculateCareerMatchMetrics(userProfile, careerGoal);
-  const abilityByName = new Map(
-    userProfile.abilityTags.map((ability) => [
-      ability.name.toLocaleLowerCase(),
-      ability,
-    ]),
+  const abilityByCompetencyId = new Map(
+    userProfile.abilityTags.flatMap((ability) =>
+      ability.competencyId
+        ? [[ability.competencyId, ability] as const]
+        : [],
+    ),
   );
   const scopedChanges =
     growthRecord?.profileId === userProfile.id &&
@@ -67,20 +70,23 @@ export function buildAbilityProfile(
     changesByAbility.set(key, [...(changesByAbility.get(key) ?? []), change]);
   }
 
-  const gapByAbility = new Map(
-    metrics.abilityGaps.map((gap) => [
-      gap.ability.toLocaleLowerCase(),
-      gap,
-    ]),
-  );
-  const abilities = metrics.requiredAbilities.map((requirement) => {
-    const key = requirement.abilityName.toLocaleLowerCase();
-    const tag = abilityByName.get(key);
-    const gap = gapByAbility.get(key);
+  const scopedGapAnalysis =
+    gapAnalysis?.goalId === careerGoal.goalId ? gapAnalysis : null;
+  const targetGaps = scopedGapAnalysis?.abilityGaps.filter(
+    (gap) => gap.assessmentStatus !== "unknown" && gap.currentLevel !== null,
+  ) ?? [];
+  const abilities = targetGaps.map((gap) => {
+    const tag = abilityByCompetencyId.get(gap.competencyId);
+    const key = gap.competencyName.toLocaleLowerCase();
     const history = (changesByAbility.get(key) ?? [])
       .toSorted((left, right) => left.updatedAt.localeCompare(right.updatedAt))
       .map(toHistoryEntry);
-    const currentLevel = tag?.level ?? gap?.currentLevel ?? 1;
+    const currentLevel = (gap.currentLevel
+      ? competencyLevelToRank(gap.currentLevel)
+      : tag?.level ?? 1) as AbilityLevel;
+    const targetLevel = competencyLevelToRank(
+      gap.targetLevel,
+    ) as AbilityLevel;
     const confidence = tag?.confidence ?? history.at(-1)?.currentConfidence ?? 0.3;
     const evidence = uniqueEvidence([
       ...(tag?.evidence ?? []),
@@ -89,14 +95,14 @@ export function buildAbilityProfile(
 
     return {
       abilityId:
-        tag?.id ?? createStableId("ability", requirement.abilityName),
-      abilityName: requirement.abilityName,
+        tag?.id ?? createStableId("ability", gap.competencyId),
+      abilityName: gap.competencyName,
       currentLevel,
-      targetLevel: requirement.requiredLevel,
+      targetLevel,
       confidence,
-      gapLevel: Math.max(0, requirement.requiredLevel - currentLevel),
+      gapLevel: Math.max(0, targetLevel - currentLevel),
       growthProgress: Math.round(
-        Math.min(1, currentLevel / requirement.requiredLevel) * 100,
+        Math.min(1, currentLevel / targetLevel) * 100,
       ),
       evidence,
       growthHistory: history,
@@ -107,8 +113,10 @@ export function buildAbilityProfile(
     profileId: userProfile.id,
     goalId: careerGoal.goalId,
     targetRole: careerGoal.roleName,
-    overallMatchScore: metrics.matchScore,
-    overallGapScore: metrics.gapScore,
+    overallMatchScore: scopedGapAnalysis
+      ? 1 - scopedGapAnalysis.overallGapScore
+      : 0,
+    overallGapScore: scopedGapAnalysis?.overallGapScore ?? 0,
     abilities,
     updatedAt:
       growthRecord?.updatedAt ?? userProfile.updatedAt ?? new Date().toISOString(),

@@ -12,8 +12,11 @@ import {
 import { BackButton } from "@/components/back-button";
 import {
   loadCareerProfileCalibration,
+  loadCareerGapAnalysis,
   loadResumeProfileDraft,
   loadSelectedCareerGoal,
+  loadActiveTargetRoleProfile,
+  loadCompletedCapabilities,
   loadUserProfile,
   saveCareerProfileCalibration,
   saveCareerGapAnalysis,
@@ -22,7 +25,10 @@ import {
   saveUserProfile,
 } from "@/lib/career-session-storage";
 import { careerOsSyncService } from "@/services/career-os-sync-service";
-import { careerProfileCalibrationService } from "@/services/career-profile-calibration";
+import {
+  CareerProfileUsageLimitError,
+  careerProfileCalibrationService,
+} from "@/services/career-profile-calibration";
 import type { AbilityLevel } from "@/types/ability";
 import type { CareerGoal } from "@/types/career-goal";
 import type {
@@ -32,10 +38,15 @@ import type {
 
 type CareerProfilePageState =
   | { status: "loading" }
+  | { status: "analyzing" }
   | { status: "missing-profile" }
   | { status: "missing-goal" }
   | { status: "missing-resume" }
   | { status: "error" }
+  | {
+      status: "usage-limit";
+      code: "DAILY_LIMIT_REACHED" | "TOKEN_BUDGET_EXCEEDED";
+    }
   | {
       status: "ready";
       goal: CareerGoal;
@@ -56,6 +67,7 @@ export default function CareerProfilePage() {
     status: "loading",
   });
   const [reloadToken, setReloadToken] = useState(0);
+  const [pendingResumeFile, setPendingResumeFile] = useState<File | null>(null);
 
   useEffect(() => {
     let isCancelled = false;
@@ -98,7 +110,7 @@ export default function CareerProfilePage() {
         existingCalibration?.profileId === profile.id &&
         existingCalibration.goalId === goal.goalId &&
         existingCalibration.resumeSavedAt === resume.savedAt &&
-        existingCalibration.calculationVersion === "v0.2.1-complementary"
+        existingCalibration.calculationVersion === "v1.0-competency-engine"
       ) {
         setPageState({
           status: "ready",
@@ -108,33 +120,58 @@ export default function CareerProfilePage() {
         return;
       }
 
+      if (resume.source === "file" && !resume.textContent && !pendingResumeFile) {
+        setPageState({ status: "missing-resume" });
+        return;
+      }
+
       try {
+        setPageState({ status: "analyzing" });
         const calibration =
           await careerProfileCalibrationService.calibrateCareerProfile(
             profile,
             goal,
             resume,
-          );
+            pendingResumeFile,
+        );
         if (!isCancelled) {
+          const expectedGapUpdatedAt =
+            loadCareerGapAnalysis()?.updatedAt ?? null;
           saveUserProfile(calibration.calibratedProfile);
           saveCareerProfileCalibration(calibration);
           if (reloadToken > 0) {
             setPageState({ status: "loading" });
-            const { gapAnalysis, roadmap } =
-              await careerOsSyncService.synchronizeCareerPlan(
+            const activeTargetRoleProfile = loadActiveTargetRoleProfile(
+              goal.goalId,
+            );
+            if (activeTargetRoleProfile) {
+              const { gapAnalysis, roadmap } =
+                await careerOsSyncService.synchronizeCareerPlan(
                 calibration.calibratedProfile,
                 goal,
+                  activeTargetRoleProfile,
+                  calibration,
+                  loadCompletedCapabilities(),
               );
-            if (isCancelled) return;
-            saveCareerGapAnalysis(gapAnalysis);
-            saveGrowthRoadmap(roadmap);
+              if (isCancelled) return;
+              if (!saveCareerGapAnalysis(gapAnalysis, expectedGapUpdatedAt)) {
+                throw new Error("CAREER_GAP_ANALYSIS_WRITE_CONFLICT");
+              }
+              saveGrowthRoadmap(roadmap);
+            }
             router.replace("/");
             return;
           }
           setPageState({ status: "ready", goal, calibration });
         }
-      } catch {
-        if (!isCancelled) setPageState({ status: "error" });
+      } catch (error) {
+        if (!isCancelled) {
+          setPageState(
+            error instanceof CareerProfileUsageLimitError
+              ? { status: "usage-limit", code: error.code }
+              : { status: "error" },
+          );
+        }
       }
     };
 
@@ -143,7 +180,7 @@ export default function CareerProfilePage() {
     return () => {
       isCancelled = true;
     };
-  }, [reloadToken, router]);
+  }, [pendingResumeFile, reloadToken, router]);
 
   return (
     <main className="relative min-h-svh overflow-hidden bg-[#f7f9fc] text-slate-950">
@@ -159,6 +196,8 @@ export default function CareerProfilePage() {
 
         {pageState.status === "loading" ? (
           <CenteredMessage title="Career OS 正在同步职业画像、Gap 与成长路线…" loading />
+        ) : pageState.status === "analyzing" ? (
+          <ResumeAnalysisProgress />
         ) : pageState.status === "missing-profile" ? (
           <CenteredMessage
             title="还没有初始职业画像"
@@ -174,13 +213,29 @@ export default function CareerProfilePage() {
             action="确认职业目标"
           />
         ) : pageState.status === "missing-resume" ? (
-          <ResumeUploadPanel onSaved={() => setReloadToken((value) => value + 1)} />
+          <ResumeUploadPanel
+            onSaved={(file) => {
+              setPendingResumeFile(file);
+              setReloadToken((value) => value + 1);
+            }}
+          />
         ) : pageState.status === "error" ? (
           <CenteredMessage
-            title="职业画像校准失败"
-            description="当前档案暂时无法完成分析，请返回首页重新提交。"
+            title="简历分析失败"
+            description="请稍后重试。"
             href="/"
-            action="重新提交职业档案"
+            action="返回 Career OS"
+          />
+        ) : pageState.status === "usage-limit" ? (
+          <CenteredMessage
+            title={
+              pageState.code === "DAILY_LIMIT_REACHED"
+                ? "今日AI分析次数已用完"
+                : "今日AI分析额度已用完"
+            }
+            description="请明天继续使用"
+            href="/"
+            action="返回 Career OS"
           />
         ) : (
           <CareerProfileContent
@@ -193,10 +248,103 @@ export default function CareerProfilePage() {
   );
 }
 
+const resumeAnalysisStages = [
+  "正在读取简历文件...",
+  "正在提取你的职业经历...",
+  "正在分析能力模型...",
+  "正在生成职业画像...",
+] as const;
+
+function ResumeAnalysisProgress() {
+  const [stageIndex, setStageIndex] = useState(0);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setStageIndex((current) =>
+        Math.min(current + 1, resumeAnalysisStages.length - 1),
+      );
+    }, 10_000);
+
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return (
+    <section
+      className="flex min-h-[70vh] items-center justify-center"
+      aria-live="polite"
+      aria-busy="true"
+    >
+      <div className="w-full max-w-xl rounded-[2rem] border border-white bg-white/80 p-8 shadow-xl shadow-slate-200/60 backdrop-blur-xl sm:p-10">
+        <div className="flex items-start gap-4">
+          <span
+            className="mt-1 block size-8 shrink-0 animate-spin rounded-full border-[3px] border-blue-100 border-t-blue-600"
+            aria-hidden="true"
+          />
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              正在分析你的简历...
+            </h1>
+            <p className="mt-2 text-sm leading-7 text-slate-500">
+              预计需要 30-60 秒，请耐心等待
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-8 h-1.5 overflow-hidden rounded-full bg-slate-100">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-blue-600 to-violet-500 transition-[width] duration-700"
+            style={{
+              width: `${((stageIndex + 1) / resumeAnalysisStages.length) * 100}%`,
+            }}
+          />
+        </div>
+
+        <ol className="mt-7 space-y-4">
+          {resumeAnalysisStages.map((stage, index) => {
+            const isComplete = index < stageIndex;
+            const isActive = index === stageIndex;
+
+            return (
+              <li
+                key={stage}
+                className={`flex items-center gap-3 text-sm transition-colors ${
+                  isActive
+                    ? "font-semibold text-slate-900"
+                    : isComplete
+                      ? "text-blue-600"
+                      : "text-slate-400"
+                }`}
+              >
+                <span
+                  className={`flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
+                    isActive
+                      ? "bg-blue-600 text-white shadow-md shadow-blue-200"
+                      : isComplete
+                        ? "bg-blue-50 text-blue-600"
+                        : "bg-slate-100 text-slate-400"
+                  }`}
+                  aria-hidden="true"
+                >
+                  {isComplete ? "✓" : index + 1}
+                </span>
+                <span>{stage}</span>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </section>
+  );
+}
+
 const acceptedResumeTypes =
   ".pdf,.doc,.docx,.txt,image/*,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain";
 
-function ResumeUploadPanel({ onSaved }: { onSaved: () => void }) {
+function ResumeUploadPanel({
+  onSaved,
+}: {
+  onSaved: (file: File | null) => void;
+}) {
   const [resumeFile, setResumeFile] = useState<File | null>(null);
   const [resumeText, setResumeText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -231,7 +379,7 @@ function ResumeUploadPanel({ onSaved }: { onSaved: () => void }) {
       savedAt: new Date().toISOString(),
     };
     saveResumeProfileDraft(draft);
-    onSaved();
+    onSaved(resumeFile);
   };
 
   return (
@@ -298,6 +446,10 @@ function CareerProfileContent({
   goal: CareerGoal;
   calibration: CareerProfileCalibration;
 }) {
+  const unknownAssessments = calibration.abilityAssessments.filter(
+    (assessment) => assessment.assessmentStatus === "unknown",
+  );
+
   return (
     <div className="pb-16 pt-12 sm:pt-16">
       <section className="rounded-[2rem] border border-white/90 bg-white/75 p-6 shadow-[0_24px_70px_-35px_rgba(30,41,59,0.3)] backdrop-blur-2xl sm:p-8">
@@ -336,12 +488,42 @@ function CareerProfileContent({
                 <AbilityLevelBadge level={ability.level} />
               </div>
               <p className="mt-3 line-clamp-2 text-xs leading-6 text-slate-500">
-                {ability.evidence[ability.evidence.length - 1]}
+                {ability.reasoning ?? ability.evidence[ability.evidence.length - 1]}
               </p>
             </article>
           ))}
         </div>
       </section>
+
+      {unknownAssessments.length > 0 ? (
+        <section
+          className="mt-8 rounded-[1.75rem] border border-slate-200 bg-white/80 p-6 shadow-[0_18px_45px_-30px_rgba(15,23,42,0.25)] backdrop-blur-xl sm:p-8"
+          aria-labelledby="unknown-abilities-title"
+        >
+          <p className="text-xs font-semibold text-slate-500">PENDING VERIFICATION</p>
+          <h2 id="unknown-abilities-title" className="mt-2 text-2xl font-semibold tracking-tight">
+            待验证能力
+          </h2>
+          <p className="mt-3 text-sm leading-7 text-slate-500">
+            当前没有找到足够证据判断这些能力等级。补充相关项目、作品或面试案例后，系统会重新评估。
+          </p>
+          <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {unknownAssessments.map((assessment) => (
+              <article key={assessment.competencyId} className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h3 className="text-sm font-semibold text-slate-800">{assessment.competency}</h3>
+                  <span className="rounded-full bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-100">
+                    Unknown｜待验证
+                  </span>
+                </div>
+                <p className="mt-3 line-clamp-3 text-xs leading-6 text-slate-500">
+                  {assessment.reasoning}
+                </p>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <div className="mt-8 grid gap-6 lg:grid-cols-2">
         <section className="rounded-[1.75rem] border border-emerald-100 bg-emerald-50/70 p-6 sm:p-7" aria-labelledby="strengths-title">
@@ -385,7 +567,7 @@ function CareerProfileContent({
       </section>
 
       <p className="mt-6 text-center text-xs leading-6 text-slate-400">
-        当前为 Mock AI 校准链路；文本简历参与证据提取，PDF、Word 与图片已接入上传流程，真实内容解析将在后续 Provider 中替换。
+        当前能力等级由 Career Competency Engine 基于简历经历事实、评价维度与等级标准生成。
       </p>
     </div>
   );

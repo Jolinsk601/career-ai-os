@@ -3,7 +3,7 @@ import type { CareerGoal } from "@/types/career-goal";
 import type { UserProfile } from "@/types/user-profile";
 
 import type { CareerIntelligenceService } from "./career-intelligence-service";
-import { mockCareerGapAnalysisService } from "./career-gap-analysis-service";
+import { careerGapAnalysisV1Service } from "./career-gap-analysis-service";
 import { mockCareerGoalRecommendationService } from "./career-goal-recommendation-service";
 import { mockProfileAnalysisService } from "./mock-profile-analysis-service";
 
@@ -29,7 +29,7 @@ export class MockAIService implements CareerIntelligenceService {
     profile: UserProfile,
     goal: CareerGoal,
   ): Promise<CareerGapAnalysis> {
-    return mockCareerGapAnalysisService.analyzeCareerGap(profile, goal);
+    return careerGapAnalysisV1Service.analyzeCareerGap(profile, goal);
   }
 }
 

@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { CareerHomeGate } from "@/components/career-home-gate";
+import { UserAccountEntry } from "@/components/user-account-entry";
 
 export default function Home() {
   return (
@@ -40,10 +41,7 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 rounded-full border border-white/80 bg-white/65 px-3 py-2 text-xs font-medium text-slate-500 shadow-sm backdrop-blur-xl">
-            <span className="size-1.5 rounded-full bg-emerald-400 shadow-[0_0_0_3px_rgba(52,211,153,0.14)]" />
-            Phase 1
-          </div>
+          <UserAccountEntry />
         </header>
 
         <section className="grid flex-1 items-center gap-14 py-16 lg:grid-cols-[1.05fr_0.95fr] lg:gap-20 lg:py-20">

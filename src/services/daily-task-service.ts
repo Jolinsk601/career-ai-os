@@ -46,7 +46,10 @@ function createTaskId(stageId: string, order: number): string {
 function getStageFocusAbilities(context: TaskAgentContext): string[] {
   const stageGaps = context.currentStage.relatedGaps.filter((ability) =>
     context.careerGapAnalysis.abilityGaps.some(
-      (gap) => gap.ability === ability && gap.gapLevel > 0,
+      (gap) =>
+        gap.ability === ability &&
+        gap.levelDiff !== null &&
+        gap.levelDiff > 0,
     ),
   );
   const candidates = [
@@ -81,8 +84,8 @@ function createDraft(
   );
   const sequenceLabel = sequence > 1 ? ` · 进阶${sequence}` : "";
   const commonReason = `目标是${context.careerGoal.roleName}，当前阶段为${context.currentStage.stageName}，${
-    gap && gap.gapLevel > 0
-      ? `${ability}仍有${gap.gapLevel}级差距`
+    gap && gap.levelDiff !== null && gap.levelDiff > 0
+      ? `${ability}仍有${gap.levelDiff}级差距`
       : `需要巩固${ability}`
   }。`;
   const isLLM = ability === "LLM基础理解";
@@ -144,7 +147,7 @@ function createDraft(
           taskType: "practice",
           learningMode: mode,
           relatedAbilities: [ability],
-          relatedGaps: gap?.gapLevel ? [ability] : [],
+          relatedGaps: gap?.gapLevel && gap.gapLevel !== "none" ? [ability] : [],
           recommendationReason: `${commonReason}用户已更换原任务，因此提供另一种 L0 基础练习；保持同一阶段，不推断更换原因。`,
           estimatedTime: "25分钟",
           verification: extension.verification,
@@ -168,7 +171,7 @@ function createDraft(
           taskType: "learning",
           learningMode: mode,
           relatedAbilities: [ability],
-          relatedGaps: gap?.gapLevel ? [ability] : [],
+          relatedGaps: gap?.gapLevel && gap.gapLevel !== "none" ? [ability] : [],
           recommendationReason: `${commonReason}完成基础概念入门后，先理解 AI 如何进入产品流程，不提前进入 Prompt 或 Agent。`,
           estimatedTime: "25分钟",
           verification:
@@ -193,7 +196,7 @@ function createDraft(
           taskType: "reflection",
           learningMode: mode,
           relatedAbilities: [ability],
-          relatedGaps: gap?.gapLevel ? [ability] : [],
+          relatedGaps: gap?.gapLevel && gap.gapLevel !== "none" ? [ability] : [],
           recommendationReason: `${commonReason}先完成 L0 场景判断，再根据任务证据决定是否进入 L1 核心概念理解。`,
           estimatedTime: "30分钟",
           verification:
@@ -217,7 +220,7 @@ function createDraft(
         taskType: "learning",
         learningMode: mode,
         relatedAbilities: [ability],
-        relatedGaps: gap?.gapLevel ? [ability] : [],
+        relatedGaps: gap?.gapLevel && gap.gapLevel !== "none" ? [ability] : [],
         recommendationReason: `${commonReason}当前画像没有可靠 AI 基础证据，因此先建立基础认知，禁止直接进入 Transformer、Prompt 或项目设计。`,
         estimatedTime: "25分钟",
         verification:
@@ -242,7 +245,7 @@ function createDraft(
         taskType: "practice",
         learningMode: mode,
         relatedAbilities: [ability],
-        relatedGaps: gap?.gapLevel ? [ability] : [],
+        relatedGaps: gap?.gapLevel && gap.gapLevel !== "none" ? [ability] : [],
         recommendationReason: `${commonReason}已经完成 AI 基础认知与能力边界判断，可以进入最小 Prompt 应用，但不直接设计 Agent。`,
         estimatedTime: "30分钟",
         verification:
@@ -267,7 +270,7 @@ function createDraft(
         taskType: "learning",
         learningMode: mode,
         relatedAbilities: [ability],
-        relatedGaps: gap?.gapLevel ? [ability] : [],
+        relatedGaps: gap?.gapLevel && gap.gapLevel !== "none" ? [ability] : [],
         recommendationReason: `${commonReason}完成 Prompt 基础后，再理解 Agent 如何组织任务；当前只理解工作方式，不要求复杂方案。`,
         estimatedTime: "35分钟",
         verification: "流程图至少包含目标、两个执行步骤、一次工具调用和结果检查。",
@@ -291,7 +294,7 @@ function createDraft(
         taskType: "practice",
         learningMode: mode,
         relatedAbilities: [ability],
-        relatedGaps: gap?.gapLevel ? [ability] : [],
+        relatedGaps: gap?.gapLevel && gap.gapLevel !== "none" ? [ability] : [],
         recommendationReason: `${commonReason}已有基础认知、Prompt 和 Agent 前置理解，现在进入受控的产品设计练习。`,
         estimatedTime: "45分钟",
         verification: "方案必须包含明确用户问题、完整主流程和至少两个失败兜底。",
@@ -314,7 +317,7 @@ function createDraft(
       taskType: "practice",
       learningMode: mode,
       relatedAbilities: [ability],
-      relatedGaps: gap?.gapLevel ? [ability] : [],
+      relatedGaps: gap?.gapLevel && gap.gapLevel !== "none" ? [ability] : [],
       recommendationReason: `${commonReason}已有前置能力证据，才进入 L4 项目实践。`,
       estimatedTime: "60分钟",
       verification:
@@ -339,7 +342,7 @@ function createDraft(
         taskType: "learning",
         learningMode: mode,
         relatedAbilities: [ability],
-        relatedGaps: gap?.gapLevel ? [ability] : [],
+        relatedGaps: gap?.gapLevel && gap.gapLevel !== "none" ? [ability] : [],
         recommendationReason: `${commonReason}当前缺少 AI 产品设计基础证据，因此先认识产品组成，不直接进入 PRD 或 Agent 方案。`,
         estimatedTime: "25分钟",
         verification: "能够用一个真实产品例子解释四个基本组成。",
@@ -361,7 +364,7 @@ function createDraft(
         taskType: "learning",
         learningMode: mode,
         relatedAbilities: [ability],
-        relatedGaps: gap?.gapLevel ? [ability] : [],
+        relatedGaps: gap?.gapLevel && gap.gapLevel !== "none" ? [ability] : [],
         recommendationReason: `${commonReason}已具备基础组成认知，下一步通过简单案例理解 AI 产品，不要求完整设计。`,
         estimatedTime: "30分钟",
         verification: "拆解必须包含完整主流程和至少一个有依据的改进点。",
@@ -383,7 +386,7 @@ function createDraft(
         taskType: "reflection",
         learningMode: mode,
         relatedAbilities: [ability],
-        relatedGaps: gap?.gapLevel ? [ability] : [],
+        relatedGaps: gap?.gapLevel && gap.gapLevel !== "none" ? [ability] : [],
         recommendationReason: `${commonReason}先确认 AI 能力边界，再进入产品设计实践，避免方案脱离真实能力。`,
         estimatedTime: "35分钟",
         verification: "至少列出两个模型风险及对应兜底方式。",
@@ -413,7 +416,7 @@ function createDraft(
       taskType: mode === "qa" ? "learning" : "practice",
       learningMode: mode,
       relatedAbilities: [ability],
-      relatedGaps: gap?.gapLevel ? [ability] : [],
+      relatedGaps: gap?.gapLevel && gap.gapLevel !== "none" ? [ability] : [],
       recommendationReason: `${commonReason}该任务直接对应目标岗位的方案设计职责，并形成可检查的 PRD 证据。`,
       estimatedTime: mode === "qa" ? "30分钟" : "50分钟",
       verification: "产出必须同时说明用户价值、模型职责、失败兜底和衡量指标。",
@@ -435,7 +438,7 @@ function createDraft(
       taskType: "learning",
       learningMode: mode,
       relatedAbilities: [ability],
-      relatedGaps: gap?.gapLevel ? [ability] : [],
+      relatedGaps: gap?.gapLevel && gap.gapLevel !== "none" ? [ability] : [],
       recommendationReason: `${commonReason}先通过问答确认真实理解，避免直接进入超出当前阶段的任务。`,
       estimatedTime: "25分钟",
       verification: `至少回答 3 个${ability}情境问题，每个答案都包含判断依据。`,
@@ -457,7 +460,7 @@ function createDraft(
       taskType: "practice",
       learningMode: mode,
       relatedAbilities: [ability],
-      relatedGaps: gap?.gapLevel ? [ability] : [],
+      relatedGaps: gap?.gapLevel && gap.gapLevel !== "none" ? [ability] : [],
       recommendationReason: `${commonReason}案例拆解可以把概念连接到真实职业场景。`,
       estimatedTime: "40分钟",
       verification: "形成包含问题、关键决策、结果和个人判断的四段式案例笔记。",
@@ -478,7 +481,7 @@ function createDraft(
     taskType: "practice",
     learningMode: mode,
     relatedAbilities: [ability],
-    relatedGaps: gap?.gapLevel ? [ability] : [],
+    relatedGaps: gap?.gapLevel && gap.gapLevel !== "none" ? [ability] : [],
     recommendationReason: `${commonReason}实践任务能补充能力证据，并验证是否可以独立应用。`,
     estimatedTime: "45分钟",
     verification: `产出必须包含目标、分析过程、关键决策、结果标准和一个复盘结论。`,

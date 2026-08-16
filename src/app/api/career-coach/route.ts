@@ -1,5 +1,8 @@
 import { deepSeekCareerCoachService } from "@/services/deepseek-career-coach-service";
 import { mockCareerCoachService } from "@/services/career-coach-service";
+import { aiGateway } from "@/services/ai-gateway";
+import { AIUsageError } from "@/services/ai-usage-service";
+import { resolveAIUsagePrincipal } from "@/services/ai-usage-identity";
 import type {
   CareerCoachContext,
   CareerCoachMessage,
@@ -49,13 +52,22 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
-    const reply = await deepSeekCareerCoachService.reply(
-      input.context,
-      input.history,
-      input.message,
+    const principal = await resolveAIUsagePrincipal();
+    const reply = await aiGateway.execute(principal, "career_coach", () =>
+      deepSeekCareerCoachService.reply(
+        input.context,
+        input.history,
+        input.message,
+      ),
     );
     return Response.json({ reply });
-  } catch {
+  } catch (error) {
+    if (error instanceof AIUsageError) {
+      return Response.json(
+        { success: false, error: error.code, message: error.message },
+        { status: 429 },
+      );
+    }
     const reply = await mockCareerCoachService.reply(
       input.context,
       input.history,

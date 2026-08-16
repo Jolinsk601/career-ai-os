@@ -1,5 +1,5 @@
 import type { AIProvider } from "@/providers/ai-provider";
-import { deepSeekProvider } from "@/providers/deepseek-provider";
+import { aiGatewayProvider } from "@/services/ai-gateway";
 import type {
   DailyTask,
   DailyTaskType,
@@ -134,10 +134,9 @@ function buildPromptData(
       currentRole: context.userProfile.currentRole,
       experienceLevel: context.userProfile.experienceLevel,
       abilityTags: context.userProfile.abilityTags.map(
-        ({ name, level, confidence, evidence }) => ({
+        ({ name, level, evidence }) => ({
           name,
           level,
-          confidence,
           evidence: evidence.slice(-3),
         }),
       ),
@@ -189,7 +188,7 @@ function buildPromptData(
 }
 
 export class DeepSeekDailyTaskService implements DailyTaskService {
-  constructor(private readonly provider: AIProvider = deepSeekProvider) {}
+  constructor(private readonly provider: AIProvider = aiGatewayProvider) {}
 
   async generateDailyTasks(
     context: TaskAgentContext,

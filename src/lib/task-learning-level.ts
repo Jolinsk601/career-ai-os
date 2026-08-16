@@ -11,7 +11,7 @@ export const taskLearningLevelLabels: Record<TaskLearningLevel, string> = {
 
 /**
  * Task Agent 使用独立的 L0-L4 学习层级。
- * 画像中的 Level 1 若仍是低置信度推断，按 L0 从基础认知开始。
+ * 仅按已验证等级映射学习层级；confidence 不参与任务难度判断。
  */
 export function getTaskLearningLevel(
   context: TaskAgentContext,
@@ -22,7 +22,7 @@ export function getTaskLearningLevel(
       item.name.toLocaleLowerCase() === abilityName.toLocaleLowerCase(),
   );
   if (!ability) return 0;
-  if (ability.level <= 1) return ability.confidence >= 0.6 ? 1 : 0;
+  if (ability.level <= 1) return 1;
   if (ability.level === 2) return 2;
   if (ability.level === 3) return 3;
   return 4;

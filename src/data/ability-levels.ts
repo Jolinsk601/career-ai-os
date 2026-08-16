@@ -7,9 +7,9 @@ export interface AbilityLevelDefinition {
 
 /** 产品确认的统一能力等级说明。 */
 export const abilityLevelDefinitions: readonly AbilityLevelDefinition[] = [
-  { level: 1, description: "了解概念，没有实际经验" },
-  { level: 2, description: "学习过，有简单实践" },
-  { level: 3, description: "可以独立完成基础工作" },
-  { level: 4, description: "可以负责复杂项目" },
-  { level: 5, description: "专家级/体系建设能力" },
+  { level: 0, description: "认知阶段：理解概念并在指导下参与执行" },
+  { level: 1, description: "执行阶段：独立完成边界明确的任务" },
+  { level: 2, description: "负责阶段：完成从问题到结果验证的闭环" },
+  { level: 3, description: "策略阶段：解决复杂问题并影响方向" },
+  { level: 4, description: "专家阶段：建立方法论和创新体系" },
 ];

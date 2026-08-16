@@ -58,7 +58,7 @@ export class MockCareerCoachService implements CareerCoachService {
     if (scenario === "career-goal") {
       return {
         scenario,
-        content: `从当前画像看，你与“${context.targetRole.roleName}”的整体匹配度约为 ${Math.round(context.abilityProfile.overallMatchScore * 100)}%。你的可迁移优势包括${context.userProfile.strengths.slice(0, 3).join("、") || "已有职业经历"}。当前最需要验证的是“${coreGap}”，${gapDetail ? `目前 Lv${gapDetail.currentLevel}，目标 Lv${gapDetail.targetLevel}` : "仍缺少稳定能力证据"}。因此这个方向可以继续探索，但应通过当前路线和任务产出持续验证，而不是只依赖一次问卷结论。`,
+        content: `从当前画像看，你与“${context.targetRole.roleName}”的已评估能力等级覆盖约为 ${Math.round(context.abilityProfile.overallMatchScore * 100)}%。这不是 Offer 概率。你的可迁移优势包括${context.userProfile.strengths.slice(0, 3).join("、") || "已有职业经历"}。当前最需要验证的是“${coreGap}”，${gapDetail ? `目前 Lv${gapDetail.currentLevel}，目标 Lv${gapDetail.targetLevel}` : "仍缺少稳定能力证据"}。因此这个方向可以继续探索，但应通过当前路线和任务产出持续验证，而不是只依赖一次问卷结论。`,
         suggestedActions: [
           action("查看职业画像", "/career-goals"),
           action("查看能力差距", "/ability-growth"),

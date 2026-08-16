@@ -1,0 +1,1323 @@
+{
+  "modelId": "ai-product-manager",
+  "version": "1.2.0",
+  "role": "AI产品经理",
+  "roleAliases": [
+    "人工智能产品经理",
+    "AI Product Manager"
+  ],
+  "levelFramework": {
+    "Lv0": {
+      "name": "认知阶段",
+      "definition": "能够理解概念并在指导下参与执行。"
+    },
+    "Lv1": {
+      "name": "执行阶段",
+      "definition": "能够独立完成边界明确的任务并交付可检查结果。"
+    },
+    "Lv2": {
+      "name": "负责阶段",
+      "definition": "能够完成从问题发现、方案推进到结果验证的闭环。"
+    },
+    "Lv3": {
+      "name": "策略阶段",
+      "definition": "能够解决复杂问题、权衡多方约束并影响产品或业务方向。"
+    },
+    "Lv4": {
+      "name": "专家阶段",
+      "definition": "能够建立可复用方法论、组织能力或创新体系并产生广泛影响。"
+    }
+  },
+  "assessmentGuidance": {
+    "evidenceRule": "只使用经历事实中明确描述的责任范围、具体行为、交付物和结果；意愿、自我评价或仅出现概念名称不能单独作为等级证据。",
+    "levelDecisionRule": "逐个评价维度寻找事实证据，以稳定满足的最低维度水平为基础，并结合证据覆盖度形成综合等级；不得因单个高阶措辞直接跨级。",
+    "confidenceRule": "置信度由证据直接性、多个事实的一致性、结果可验证性和维度覆盖度共同决定；证据缺失时应降低置信度，而不是推断不存在的经历。"
+  },
+  "competencyDomains": [
+    {
+      "domainId": "product-foundation",
+      "name": "产品基础能力",
+      "description": "识别用户问题、设计产品方案并规划持续演进的基础能力。",
+      "competencies": [
+        {
+          "competencyId": "user-needs-analysis",
+          "name": "用户需求分析能力",
+          "description": "从用户事实中识别问题、验证需求并形成可执行洞察。",
+          "evaluationDimensions": [
+            {
+              "dimensionId": "problem-discovery",
+              "name": "问题发现",
+              "description": "识别和定义真实用户问题的范围与深度。",
+              "levels": {
+                "Lv0": "理解需求分析方法并协助整理反馈",
+                "Lv1": "独立完成访谈、反馈归纳或需求澄清",
+                "Lv2": "建立从研究到需求验证的完整闭环",
+                "Lv3": "处理多角色和复杂场景并影响产品方向",
+                "Lv4": "建立组织级用户洞察方法与决策机制"
+              }
+            },
+            {
+              "dimensionId": "insight-impact",
+              "name": "洞察影响",
+              "description": "需求洞察对产品与业务决策产生的影响。",
+              "levels": {
+                "Lv0": "洞察用于理解局部问题",
+                "Lv1": "洞察支持单个功能或模块决策",
+                "Lv2": "洞察推动产品方案并获得结果验证",
+                "Lv3": "洞察改变产品优先级或业务策略",
+                "Lv4": "洞察形成行业认知或持续创新方向"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "用户访谈记录",
+            "需求验证方案",
+            "用户分层研究",
+            "由洞察推动的产品决策",
+            "上线后的需求验证结果"
+          ],
+          "verificationTypes": [
+            "solution_design",
+            "evaluation"
+          ],
+          "evaluationCriteria": {
+            "solution_design": [
+              "能够界定问题、目标用户和约束条件",
+              "方案完整覆盖问题发现、洞察影响等模型评价维度",
+              "给出可执行的推进路径、关键产出和协作方式",
+              "识别主要风险、失败条件与应对方案",
+              "说明落地验证方式和预期结果"
+            ],
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ]
+          }
+        },
+        {
+          "competencyId": "product-design",
+          "name": "产品设计能力",
+          "description": "把问题转化为产品方案并推动完整产品闭环。",
+          "prerequisites": [
+            "user-needs-analysis"
+          ],
+          "evaluationDimensions": [
+            {
+              "dimensionId": "ownership-scope",
+              "name": "负责范围",
+              "description": "在产品方案中的独立负责程度。",
+              "levels": {
+                "Lv0": "参与执行并理解产品方案",
+                "Lv1": "独立完成边界明确的功能模块",
+                "Lv2": "负责从需求到验证的完整产品闭环",
+                "Lv3": "负责复杂产品体系与关键权衡",
+                "Lv4": "建立可复用的产品设计方法论"
+              }
+            },
+            {
+              "dimensionId": "product-impact",
+              "name": "产品影响",
+              "description": "方案对用户、产品和业务结果的影响。",
+              "levels": {
+                "Lv0": "无可验证的直接影响",
+                "Lv1": "改善局部功能体验或交付质量",
+                "Lv2": "推动核心指标或业务结果改善",
+                "Lv3": "影响产品方向或跨业务协同",
+                "Lv4": "形成行业级产品创新或范式"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "0-1产品建设",
+            "需求分析",
+            "PRD或原型",
+            "推动上线",
+            "上线后的业务结果"
+          ],
+          "verificationTypes": [
+            "solution_design",
+            "evaluation"
+          ],
+          "evaluationCriteria": {
+            "solution_design": [
+              "能够界定问题、目标用户和约束条件",
+              "方案完整覆盖负责范围、产品影响等模型评价维度",
+              "给出可执行的推进路径、关键产出和协作方式",
+              "识别主要风险、失败条件与应对方案",
+              "说明落地验证方式和预期结果"
+            ],
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ]
+          }
+        },
+        {
+          "competencyId": "product-planning",
+          "name": "产品规划能力",
+          "description": "围绕目标、约束和机会制定产品阶段规划。",
+          "prerequisites": [
+            "product-design"
+          ],
+          "evaluationDimensions": [
+            {
+              "dimensionId": "planning-horizon",
+              "name": "规划范围",
+              "description": "规划覆盖的时间、模块和依赖复杂度。",
+              "levels": {
+                "Lv0": "理解既定计划并参与执行",
+                "Lv1": "独立规划单个模块或短期版本",
+                "Lv2": "负责产品阶段路线与资源协调",
+                "Lv3": "规划复杂产品组合并处理战略约束",
+                "Lv4": "建立组织级产品规划与治理体系"
+              }
+            },
+            {
+              "dimensionId": "decision-quality",
+              "name": "决策质量",
+              "description": "优先级、取舍和规划调整是否由证据驱动。",
+              "levels": {
+                "Lv0": "能够解释既定优先级",
+                "Lv1": "依据明确目标安排功能优先级",
+                "Lv2": "结合用户、业务和资源证据完成取舍",
+                "Lv3": "在高不确定性下影响产品方向",
+                "Lv4": "形成持续提升决策质量的方法体系"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "产品路线图",
+            "版本规划",
+            "优先级决策记录",
+            "资源与依赖规划",
+            "规划调整后的结果"
+          ],
+          "verificationTypes": [
+            "solution_design",
+            "evaluation"
+          ],
+          "evaluationCriteria": {
+            "solution_design": [
+              "能够界定问题、目标用户和约束条件",
+              "方案完整覆盖规划范围、决策质量等模型评价维度",
+              "给出可执行的推进路径、关键产出和协作方式",
+              "识别主要风险、失败条件与应对方案",
+              "说明落地验证方式和预期结果"
+            ],
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "domainId": "ai-technology-understanding",
+      "name": "AI技术理解能力",
+      "description": "理解并正确应用 LLM、Prompt、Agent、RAG 和效果评估能力。",
+      "competencies": [
+        {
+          "competencyId": "llm-application",
+          "name": "LLM应用能力",
+          "description": "理解大模型能力边界并将其用于真实产品问题。",
+          "evaluationDimensions": [
+            {
+              "dimensionId": "model-understanding",
+              "name": "模型理解",
+              "description": "对 LLM 原理、限制和风险的理解深度。",
+              "levels": {
+                "Lv0": "理解生成式AI和LLM基本概念",
+                "Lv1": "能解释常见能力、限制和使用条件",
+                "Lv2": "能据模型特性完成产品取舍与验证",
+                "Lv3": "能处理复杂效果、成本与安全权衡",
+                "Lv4": "建立组织级LLM应用方法与治理体系"
+              }
+            },
+            {
+              "dimensionId": "application-outcome",
+              "name": "应用结果",
+              "description": "将模型能力转化为可验证产品结果的程度。",
+              "levels": {
+                "Lv0": "参与体验或概念验证",
+                "Lv1": "独立完成明确场景的原型",
+                "Lv2": "推动LLM产品上线并验证效果",
+                "Lv3": "优化复杂场景的质量、成本和规模",
+                "Lv4": "形成可复制的AI产品平台或能力体系"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "LLM场景验证",
+            "模型选型与边界分析",
+            "AI功能原型",
+            "线上效果数据",
+            "质量与成本优化"
+          ],
+          "verificationTypes": [
+            "concept",
+            "evaluation"
+          ],
+          "evaluationCriteria": {
+            "concept": [
+              "知识表述准确，不混淆核心概念和边界",
+              "能够解释LLM应用能力的关键机制，而不是只复述名词",
+              "能够结合业务情境说明LLM应用能力的用途、限制和取舍"
+            ],
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ]
+          }
+        },
+        {
+          "competencyId": "prompt-design",
+          "name": "Prompt设计能力",
+          "description": "设计、测试和迭代可稳定支持产品目标的 Prompt。",
+          "prerequisites": [
+            "llm-application"
+          ],
+          "evaluationDimensions": [
+            {
+              "dimensionId": "prompt-complexity",
+              "name": "设计复杂度",
+              "description": "Prompt 所处理任务和约束的复杂程度。",
+              "levels": {
+                "Lv0": "理解Prompt结构并修改简单指令",
+                "Lv1": "独立设计明确任务的结构化Prompt",
+                "Lv2": "设计多约束Prompt并建立迭代闭环",
+                "Lv3": "处理复杂上下文、工具与安全约束",
+                "Lv4": "建立规模化Prompt工程与治理方法"
+              }
+            },
+            {
+              "dimensionId": "prompt-validation",
+              "name": "验证能力",
+              "description": "对 Prompt 质量进行系统验证的能力。",
+              "levels": {
+                "Lv0": "通过少量示例观察输出",
+                "Lv1": "使用明确标准比较多个版本",
+                "Lv2": "建立测试集、指标和持续迭代流程",
+                "Lv3": "覆盖边界、安全和线上分布变化",
+                "Lv4": "形成组织级Prompt评估基准体系"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "Prompt版本记录",
+            "结构化Prompt方案",
+            "测试集",
+            "效果对比",
+            "线上迭代数据"
+          ],
+          "verificationTypes": [
+            "solution_design",
+            "evaluation"
+          ],
+          "evaluationCriteria": {
+            "solution_design": [
+              "能够界定问题、目标用户和约束条件",
+              "方案完整覆盖设计复杂度、验证能力等模型评价维度",
+              "给出可执行的推进路径、关键产出和协作方式",
+              "识别主要风险、失败条件与应对方案",
+              "说明落地验证方式和预期结果"
+            ],
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ]
+          }
+        },
+        {
+          "competencyId": "agent-design",
+          "name": "Agent设计能力",
+          "description": "围绕目标设计具备规划、工具使用与反馈闭环的 Agent。",
+          "prerequisites": [
+            "llm-application",
+            "prompt-design"
+          ],
+          "evaluationDimensions": [
+            {
+              "dimensionId": "agent-architecture",
+              "name": "架构复杂度",
+              "description": "Agent 的状态、工具、流程与边界复杂度。",
+              "levels": {
+                "Lv0": "理解Agent与普通对话的区别",
+                "Lv1": "设计单一目标和有限工具的Agent",
+                "Lv2": "负责含状态、工具和反馈的完整Agent闭环",
+                "Lv3": "设计复杂多步骤Agent并处理可靠性问题",
+                "Lv4": "建立Agent平台、设计规范或治理体系"
+              }
+            },
+            {
+              "dimensionId": "agent-reliability",
+              "name": "可靠性设计",
+              "description": "对失败、权限、观测和人工介入的设计成熟度。",
+              "levels": {
+                "Lv0": "能够识别基础失败风险",
+                "Lv1": "为明确流程设计兜底和人工确认",
+                "Lv2": "建立错误处理、评估与观测闭环",
+                "Lv3": "系统权衡自主性、安全与业务风险",
+                "Lv4": "形成跨场景Agent可靠性标准"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "Agent流程图",
+            "工具调用设计",
+            "状态与记忆设计",
+            "失败兜底方案",
+            "Agent评估结果"
+          ],
+          "verificationTypes": [
+            "concept",
+            "solution_design",
+            "evaluation"
+          ],
+          "evaluationCriteria": {
+            "concept": [
+              "知识表述准确，不混淆核心概念和边界",
+              "能够解释Agent设计能力的关键机制，而不是只复述名词",
+              "能够结合业务情境说明Agent设计能力的用途、限制和取舍"
+            ],
+            "solution_design": [
+              "能够界定问题、目标用户和约束条件",
+              "方案完整覆盖架构复杂度、可靠性设计等模型评价维度",
+              "给出可执行的推进路径、关键产出和协作方式",
+              "识别主要风险、失败条件与应对方案",
+              "说明落地验证方式和预期结果"
+            ],
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ]
+          }
+        },
+        {
+          "competencyId": "rag-understanding",
+          "name": "RAG理解能力",
+          "description": "理解检索增强生成的链路、质量问题和适用边界。",
+          "prerequisites": [
+            "llm-application"
+          ],
+          "evaluationDimensions": [
+            {
+              "dimensionId": "rag-system-understanding",
+              "name": "链路理解",
+              "description": "对数据、检索、召回和生成链路的理解。",
+              "levels": {
+                "Lv0": "理解RAG基本概念和目的",
+                "Lv1": "能解释切分、检索和生成的基础流程",
+                "Lv2": "能定位链路问题并推动完整方案验证",
+                "Lv3": "能权衡复杂数据、权限和检索策略",
+                "Lv4": "建立企业级知识应用方法与架构标准"
+              }
+            },
+            {
+              "dimensionId": "rag-quality",
+              "name": "质量验证",
+              "description": "判断和改善检索与回答质量的能力。",
+              "levels": {
+                "Lv0": "能观察回答是否引用知识",
+                "Lv1": "能用案例检查召回和回答问题",
+                "Lv2": "建立检索与生成分层指标并验证改进",
+                "Lv3": "处理复杂权限、时效和长尾质量问题",
+                "Lv4": "形成跨业务知识质量治理体系"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "知识库方案",
+            "RAG链路设计",
+            "召回问题分析",
+            "检索与回答评估集",
+            "权限和时效设计"
+          ],
+          "verificationTypes": [
+            "concept",
+            "solution_design",
+            "evaluation"
+          ],
+          "evaluationCriteria": {
+            "concept": [
+              "知识表述准确，不混淆核心概念和边界",
+              "能够解释RAG理解能力的关键机制，而不是只复述名词",
+              "能够结合业务情境说明RAG理解能力的用途、限制和取舍"
+            ],
+            "solution_design": [
+              "能够界定问题、目标用户和约束条件",
+              "方案完整覆盖链路理解、质量验证等模型评价维度",
+              "给出可执行的推进路径、关键产出和协作方式",
+              "识别主要风险、失败条件与应对方案",
+              "说明落地验证方式和预期结果"
+            ],
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ]
+          }
+        },
+        {
+          "competencyId": "ai-effect-evaluation",
+          "name": "AI效果评估能力",
+          "description": "定义并执行兼顾模型质量与产品价值的 AI 评估。",
+          "prerequisites": [
+            "llm-application",
+            "data-analysis",
+            "metrics-system"
+          ],
+          "evaluationDimensions": [
+            {
+              "dimensionId": "evaluation-design",
+              "name": "评估设计",
+              "description": "评估指标、样本和方法的完整性。",
+              "levels": {
+                "Lv0": "理解基础准确率或人工体验评价",
+                "Lv1": "为明确功能定义指标和测试样本",
+                "Lv2": "建立离线、人工和线上评估闭环",
+                "Lv3": "处理多目标、长尾和风险评估",
+                "Lv4": "建立组织级AI评估标准和平台"
+              }
+            },
+            {
+              "dimensionId": "evaluation-decision",
+              "name": "决策应用",
+              "description": "评估结果对产品决策和持续优化的影响。",
+              "levels": {
+                "Lv0": "能够阅读基础评估结果",
+                "Lv1": "依据结果调整局部方案",
+                "Lv2": "依据评估驱动上线和迭代决策",
+                "Lv3": "用评估影响产品策略与资源投入",
+                "Lv4": "推动组织形成证据驱动的AI决策文化"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "AI评估指标",
+            "测试集与标注规范",
+            "人工评测",
+            "线上实验",
+            "由评估推动的决策"
+          ],
+          "verificationTypes": [
+            "evaluation",
+            "metric_design"
+          ],
+          "evaluationCriteria": {
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ],
+            "metric_design": [
+              "定义与业务目标一致的核心目标指标",
+              "设计能反映关键过程的过程指标",
+              "设计可验证最终价值的结果指标",
+              "补充异常、质量或护栏指标",
+              "说明指标之间的关系、口径和决策用途"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "domainId": "ai-product-design",
+      "name": "AI产品设计能力",
+      "description": "识别适合 AI 的场景并设计人机交互与工作流。",
+      "competencies": [
+        {
+          "competencyId": "ai-scenario-judgment",
+          "name": "AI场景判断能力",
+          "description": "判断业务问题是否适合 AI，并明确价值、成本和风险边界。",
+          "prerequisites": [
+            "user-needs-analysis",
+            "llm-application"
+          ],
+          "evaluationDimensions": [
+            {
+              "dimensionId": "scenario-fit",
+              "name": "场景适配判断",
+              "description": "从任务特征和模型能力判断适配性的深度。",
+              "levels": {
+                "Lv0": "理解常见AI产品场景",
+                "Lv1": "能判断明确场景的基础适配性",
+                "Lv2": "综合价值、数据、模型与风险完成场景验证",
+                "Lv3": "管理复杂场景组合和战略取舍",
+                "Lv4": "建立组织级AI机会识别方法"
+              }
+            },
+            {
+              "dimensionId": "scenario-validation",
+              "name": "价值验证",
+              "description": "从假设到真实价值验证的闭环程度。",
+              "levels": {
+                "Lv0": "提出场景假设",
+                "Lv1": "用原型或用户反馈验证单点价值",
+                "Lv2": "推动场景上线并验证业务结果",
+                "Lv3": "持续优化场景组合和投资回报",
+                "Lv4": "形成可复制的AI业务创新体系"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "AI场景机会清单",
+            "适配性分析",
+            "PoC验证",
+            "价值与成本测算",
+            "场景上线结果"
+          ],
+          "verificationTypes": [
+            "solution_design",
+            "evaluation"
+          ],
+          "evaluationCriteria": {
+            "solution_design": [
+              "能够界定问题、目标用户和约束条件",
+              "方案完整覆盖场景适配判断、价值验证等模型评价维度",
+              "给出可执行的推进路径、关键产出和协作方式",
+              "识别主要风险、失败条件与应对方案",
+              "说明落地验证方式和预期结果"
+            ],
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ]
+          }
+        },
+        {
+          "competencyId": "ai-interaction-design",
+          "name": "AI交互设计能力",
+          "description": "设计可理解、可控且能处理不确定性的 AI 交互。",
+          "prerequisites": [
+            "product-design",
+            "ai-scenario-judgment"
+          ],
+          "evaluationDimensions": [
+            {
+              "dimensionId": "interaction-completeness",
+              "name": "交互完整度",
+              "description": "是否覆盖意图表达、结果理解、修正与反馈。",
+              "levels": {
+                "Lv0": "理解对话和生成式交互基础模式",
+                "Lv1": "独立设计明确场景的AI交互流程",
+                "Lv2": "设计覆盖反馈、修正和异常的完整闭环",
+                "Lv3": "处理多模态、主动性与复杂可控性问题",
+                "Lv4": "建立AI交互原则和跨产品设计体系"
+              }
+            },
+            {
+              "dimensionId": "trust-design",
+              "name": "信任与可控性",
+              "description": "帮助用户理解、校验和控制 AI 输出的能力。",
+              "levels": {
+                "Lv0": "意识到AI输出存在不确定性",
+                "Lv1": "设计基础提示、确认和重试机制",
+                "Lv2": "系统设计解释、引用、编辑和反馈机制",
+                "Lv3": "平衡效率、信任与高风险控制",
+                "Lv4": "建立组织级负责任AI交互规范"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "AI交互原型",
+            "用户控制机制",
+            "异常与兜底流程",
+            "可解释设计",
+            "可用性验证结果"
+          ],
+          "verificationTypes": [
+            "solution_design",
+            "evaluation"
+          ],
+          "evaluationCriteria": {
+            "solution_design": [
+              "能够界定问题、目标用户和约束条件",
+              "方案完整覆盖交互完整度、信任与可控性等模型评价维度",
+              "给出可执行的推进路径、关键产出和协作方式",
+              "识别主要风险、失败条件与应对方案",
+              "说明落地验证方式和预期结果"
+            ],
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ]
+          }
+        },
+        {
+          "competencyId": "ai-workflow-design",
+          "name": "AI工作流设计能力",
+          "description": "将模型、工具、人工节点和业务系统编排为稳定工作流。",
+          "prerequisites": [
+            "ai-scenario-judgment",
+            "agent-design"
+          ],
+          "evaluationDimensions": [
+            {
+              "dimensionId": "workflow-complexity",
+              "name": "流程复杂度",
+              "description": "工作流的步骤、分支、系统和角色复杂度。",
+              "levels": {
+                "Lv0": "理解单步骤AI调用流程",
+                "Lv1": "设计边界明确的多步骤工作流",
+                "Lv2": "负责跨系统、人机协同的完整工作流",
+                "Lv3": "设计高复杂、高可靠的业务流程体系",
+                "Lv4": "建立企业级AI工作流平台与标准"
+              }
+            },
+            {
+              "dimensionId": "workflow-operation",
+              "name": "运行优化",
+              "description": "对效率、失败、成本和持续优化的处理能力。",
+              "levels": {
+                "Lv0": "能描述流程输入和输出",
+                "Lv1": "设计基础失败处理和人工节点",
+                "Lv2": "通过运行数据持续优化完整流程",
+                "Lv3": "系统权衡效率、质量、成本与风险",
+                "Lv4": "形成跨业务流程治理与演进体系"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "AI工作流图",
+            "人机协同节点",
+            "系统集成方案",
+            "异常处理设计",
+            "运行效率或质量数据"
+          ],
+          "verificationTypes": [
+            "solution_design",
+            "evaluation"
+          ],
+          "evaluationCriteria": {
+            "solution_design": [
+              "能够界定问题、目标用户和约束条件",
+              "方案完整覆盖流程复杂度、运行优化等模型评价维度",
+              "给出可执行的推进路径、关键产出和协作方式",
+              "识别主要风险、失败条件与应对方案",
+              "说明落地验证方式和预期结果"
+            ],
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "domainId": "data-capability",
+      "name": "数据能力",
+      "description": "使用数据理解问题、建立指标并验证产品决策。",
+      "competencies": [
+        {
+          "competencyId": "data-analysis",
+          "name": "数据分析能力",
+          "description": "用数据发现问题、验证假设并支持决策。",
+          "evaluationDimensions": [
+            {
+              "dimensionId": "analysis-depth",
+              "name": "分析深度",
+              "description": "从描述数据到识别原因和行动的深度。",
+              "levels": {
+                "Lv0": "理解基础数据和报表",
+                "Lv1": "独立完成明确问题的基础分析",
+                "Lv2": "完成问题定义、分析到行动验证闭环",
+                "Lv3": "解决复杂因果和跨业务分析问题",
+                "Lv4": "建立数据分析方法与组织决策体系"
+              }
+            },
+            {
+              "dimensionId": "analysis-impact",
+              "name": "分析影响",
+              "description": "分析结论对产品和业务行动的影响。",
+              "levels": {
+                "Lv0": "用于理解现状",
+                "Lv1": "支持局部功能优化",
+                "Lv2": "推动关键产品或业务决策",
+                "Lv3": "影响战略方向和资源配置",
+                "Lv4": "形成行业洞察或持续竞争优势"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "专题分析",
+            "漏斗或留存分析",
+            "问题假设",
+            "数据驱动决策",
+            "决策后的结果验证"
+          ],
+          "verificationTypes": [
+            "evaluation"
+          ],
+          "evaluationCriteria": {
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ]
+          }
+        },
+        {
+          "competencyId": "metrics-system",
+          "name": "指标体系能力",
+          "description": "将产品和业务目标转化为可持续观测的指标体系。",
+          "prerequisites": [
+            "data-analysis"
+          ],
+          "evaluationDimensions": [
+            {
+              "dimensionId": "metric-scope",
+              "name": "指标范围",
+              "description": "指标覆盖的层级和业务复杂度。",
+              "levels": {
+                "Lv0": "理解已有核心指标含义",
+                "Lv1": "为单个功能定义目标和过程指标",
+                "Lv2": "建立产品级指标体系与监测闭环",
+                "Lv3": "统一复杂业务的指标关系和决策机制",
+                "Lv4": "建立组织级指标治理体系"
+              }
+            },
+            {
+              "dimensionId": "metric-use",
+              "name": "指标应用",
+              "description": "指标是否真正进入决策与运营机制。",
+              "levels": {
+                "Lv0": "能够读取指标变化",
+                "Lv1": "依据指标发现局部异常",
+                "Lv2": "用指标持续驱动产品迭代",
+                "Lv3": "用指标协调战略和跨团队目标",
+                "Lv4": "形成数据驱动的组织运行机制"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "北极星指标",
+            "指标树",
+            "监控看板",
+            "指标口径文档",
+            "指标驱动的迭代记录"
+          ],
+          "verificationTypes": [
+            "metric_design",
+            "evaluation"
+          ],
+          "evaluationCriteria": {
+            "metric_design": [
+              "定义与业务目标一致的核心目标指标",
+              "设计能反映关键过程的过程指标",
+              "设计可验证最终价值的结果指标",
+              "补充异常、质量或护栏指标",
+              "说明指标之间的关系、口径和决策用途"
+            ],
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ]
+          }
+        },
+        {
+          "competencyId": "experiment-analysis",
+          "name": "实验分析能力",
+          "description": "通过实验设计和结果分析验证产品假设。",
+          "prerequisites": [
+            "metrics-system"
+          ],
+          "evaluationDimensions": [
+            {
+              "dimensionId": "experiment-rigor",
+              "name": "实验严谨度",
+              "description": "假设、分组、指标和偏差控制的成熟度。",
+              "levels": {
+                "Lv0": "理解实验和对照基本概念",
+                "Lv1": "独立执行边界明确的基础实验",
+                "Lv2": "负责从假设到结论的完整实验闭环",
+                "Lv3": "处理复杂实验设计和结果偏差",
+                "Lv4": "建立规模化实验平台与方法体系"
+              }
+            },
+            {
+              "dimensionId": "experiment-decision",
+              "name": "实验决策",
+              "description": "将实验结果转化为产品决策的质量。",
+              "levels": {
+                "Lv0": "能理解实验结果",
+                "Lv1": "据结果调整局部功能",
+                "Lv2": "据实验形成上线、回滚或迭代决策",
+                "Lv3": "用实验组合影响产品策略",
+                "Lv4": "建立组织级科学决策文化"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "实验假设",
+            "A/B测试方案",
+            "样本与指标设计",
+            "实验结果分析",
+            "基于实验的产品决策"
+          ],
+          "verificationTypes": [
+            "solution_design",
+            "evaluation",
+            "metric_design"
+          ],
+          "evaluationCriteria": {
+            "solution_design": [
+              "能够界定问题、目标用户和约束条件",
+              "方案完整覆盖实验严谨度、实验决策等模型评价维度",
+              "给出可执行的推进路径、关键产出和协作方式",
+              "识别主要风险、失败条件与应对方案",
+              "说明落地验证方式和预期结果"
+            ],
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ],
+            "metric_design": [
+              "定义与业务目标一致的核心目标指标",
+              "设计能反映关键过程的过程指标",
+              "设计可验证最终价值的结果指标",
+              "补充异常、质量或护栏指标",
+              "说明指标之间的关系、口径和决策用途"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "domainId": "business-capability",
+      "name": "商业能力",
+      "description": "理解业务结构、商业模式并设计可持续增长策略。",
+      "competencies": [
+        {
+          "competencyId": "business-analysis",
+          "name": "商业分析能力",
+          "description": "分析市场、竞争、客户和业务结构并支持决策。",
+          "evaluationDimensions": [
+            {
+              "dimensionId": "business-analysis-scope",
+              "name": "分析范围",
+              "description": "商业问题覆盖的变量与复杂程度。",
+              "levels": {
+                "Lv0": "理解基础市场和业务信息",
+                "Lv1": "独立完成明确问题的竞品或业务分析",
+                "Lv2": "形成从问题到决策建议的完整分析",
+                "Lv3": "解决复杂市场与业务组合问题",
+                "Lv4": "建立商业洞察体系并影响行业"
+              }
+            },
+            {
+              "dimensionId": "business-decision-impact",
+              "name": "决策影响",
+              "description": "分析对业务策略和资源投入的影响。",
+              "levels": {
+                "Lv0": "用于理解业务背景",
+                "Lv1": "支持局部业务选择",
+                "Lv2": "推动重要业务决策并验证结果",
+                "Lv3": "影响商业战略与资源配置",
+                "Lv4": "形成长期商业竞争优势"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "市场分析",
+            "竞品研究",
+            "客户分层",
+            "业务测算",
+            "分析推动的业务决策"
+          ],
+          "verificationTypes": [
+            "solution_design",
+            "evaluation"
+          ],
+          "evaluationCriteria": {
+            "solution_design": [
+              "能够界定问题、目标用户和约束条件",
+              "方案完整覆盖分析范围、决策影响等模型评价维度",
+              "给出可执行的推进路径、关键产出和协作方式",
+              "识别主要风险、失败条件与应对方案",
+              "说明落地验证方式和预期结果"
+            ],
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ]
+          }
+        },
+        {
+          "competencyId": "business-model-understanding",
+          "name": "商业模式理解能力",
+          "description": "理解价值创造、交付、收费和成本结构之间的关系。",
+          "prerequisites": [
+            "business-analysis"
+          ],
+          "evaluationDimensions": [
+            {
+              "dimensionId": "model-understanding-depth",
+              "name": "模式理解深度",
+              "description": "对商业模式关键要素和约束的理解程度。",
+              "levels": {
+                "Lv0": "理解收入和成本基础概念",
+                "Lv1": "能解释明确产品的价值与收费逻辑",
+                "Lv2": "参与设计并验证完整商业闭环",
+                "Lv3": "优化复杂商业模式和利益关系",
+                "Lv4": "创造新商业模式或建立方法体系"
+              }
+            },
+            {
+              "dimensionId": "model-validation",
+              "name": "模式验证",
+              "description": "使用客户和业务结果验证商业假设的能力。",
+              "levels": {
+                "Lv0": "能描述商业假设",
+                "Lv1": "用访谈或局部数据验证单点假设",
+                "Lv2": "完成定价、转化或收入闭环验证",
+                "Lv3": "持续优化规模、利润与生态关系",
+                "Lv4": "形成跨业务可复制的商业化体系"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "商业模式画布",
+            "定价方案",
+            "收入或成本模型",
+            "商业化实验",
+            "商业闭环结果"
+          ],
+          "verificationTypes": [
+            "concept",
+            "solution_design",
+            "evaluation"
+          ],
+          "evaluationCriteria": {
+            "concept": [
+              "知识表述准确，不混淆核心概念和边界",
+              "能够解释商业模式理解能力的关键机制，而不是只复述名词",
+              "能够结合业务情境说明商业模式理解能力的用途、限制和取舍"
+            ],
+            "solution_design": [
+              "能够界定问题、目标用户和约束条件",
+              "方案完整覆盖模式理解深度、模式验证等模型评价维度",
+              "给出可执行的推进路径、关键产出和协作方式",
+              "识别主要风险、失败条件与应对方案",
+              "说明落地验证方式和预期结果"
+            ],
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ]
+          }
+        },
+        {
+          "competencyId": "growth-strategy",
+          "name": "增长策略能力",
+          "description": "围绕用户与业务目标设计、执行和迭代增长策略。",
+          "prerequisites": [
+            "data-analysis",
+            "business-analysis"
+          ],
+          "evaluationDimensions": [
+            {
+              "dimensionId": "growth-scope",
+              "name": "增长范围",
+              "description": "增长策略覆盖的漏斗、渠道和生命周期范围。",
+              "levels": {
+                "Lv0": "理解基础增长指标和方法",
+                "Lv1": "独立执行单点增长活动或功能",
+                "Lv2": "负责从洞察、策略到结果的增长闭环",
+                "Lv3": "统筹复杂渠道和生命周期增长体系",
+                "Lv4": "建立可持续增长方法论与组织能力"
+              }
+            },
+            {
+              "dimensionId": "growth-outcome",
+              "name": "增长结果",
+              "description": "策略对规模、效率和长期价值的影响。",
+              "levels": {
+                "Lv0": "无直接可验证结果",
+                "Lv1": "改善局部转化或参与指标",
+                "Lv2": "推动关键增长指标持续改善",
+                "Lv3": "影响业务增长方向与资源投入",
+                "Lv4": "创造行业级增长机制或网络效应"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "增长策略",
+            "用户分层运营",
+            "漏斗优化",
+            "增长实验",
+            "可验证增长结果"
+          ],
+          "verificationTypes": [
+            "solution_design",
+            "evaluation",
+            "metric_design"
+          ],
+          "evaluationCriteria": {
+            "solution_design": [
+              "能够界定问题、目标用户和约束条件",
+              "方案完整覆盖增长范围、增长结果等模型评价维度",
+              "给出可执行的推进路径、关键产出和协作方式",
+              "识别主要风险、失败条件与应对方案",
+              "说明落地验证方式和预期结果"
+            ],
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ],
+            "metric_design": [
+              "定义与业务目标一致的核心目标指标",
+              "设计能反映关键过程的过程指标",
+              "设计可验证最终价值的结果指标",
+              "补充异常、质量或护栏指标",
+              "说明指标之间的关系、口径和决策用途"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "domainId": "delivery-capability",
+      "name": "项目推进能力",
+      "description": "协调目标、团队与交付风险，推动产品稳定上线并获得结果。",
+      "competencies": [
+        {
+          "competencyId": "project-management",
+          "name": "项目管理能力",
+          "description": "规划并控制范围、进度、风险和交付质量。",
+          "evaluationDimensions": [
+            {
+              "dimensionId": "project-complexity",
+              "name": "项目复杂度",
+              "description": "项目规模、依赖和不确定性水平。",
+              "levels": {
+                "Lv0": "理解计划并完成分配任务",
+                "Lv1": "独立管理边界明确的小型项目",
+                "Lv2": "负责跨职能项目从计划到结果闭环",
+                "Lv3": "管理高不确定和多依赖复杂项目",
+                "Lv4": "建立组织级项目治理与交付体系"
+              }
+            },
+            {
+              "dimensionId": "risk-control",
+              "name": "风险控制",
+              "description": "识别、沟通和化解项目风险的能力。",
+              "levels": {
+                "Lv0": "能识别显性风险并上报",
+                "Lv1": "独立跟踪风险和处理常见阻塞",
+                "Lv2": "建立风险预案并保障关键结果",
+                "Lv3": "处理组织级冲突和重大不确定性",
+                "Lv4": "建立可复用风险治理机制"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "项目计划",
+            "里程碑管理",
+            "风险清单",
+            "复杂依赖协调",
+            "按目标完成的项目结果"
+          ],
+          "verificationTypes": [
+            "solution_design",
+            "evaluation"
+          ],
+          "evaluationCriteria": {
+            "solution_design": [
+              "能够界定问题、目标用户和约束条件",
+              "方案完整覆盖项目复杂度、风险控制等模型评价维度",
+              "给出可执行的推进路径、关键产出和协作方式",
+              "识别主要风险、失败条件与应对方案",
+              "说明落地验证方式和预期结果"
+            ],
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ]
+          }
+        },
+        {
+          "competencyId": "cross-functional-collaboration",
+          "name": "跨团队协作能力",
+          "description": "在不同专业、目标和利益之间建立共识并推动行动。",
+          "evaluationDimensions": [
+            {
+              "dimensionId": "collaboration-scope",
+              "name": "协作范围",
+              "description": "协作角色、团队和利益关系的复杂度。",
+              "levels": {
+                "Lv0": "在明确分工下完成协作任务",
+                "Lv1": "独立协调相邻角色完成模块交付",
+                "Lv2": "推动多团队围绕共同目标完成闭环",
+                "Lv3": "解决复杂利益冲突并影响组织方向",
+                "Lv4": "建立跨组织协作机制与文化"
+              }
+            },
+            {
+              "dimensionId": "alignment-quality",
+              "name": "共识质量",
+              "description": "目标、决策和行动是否形成稳定共识。",
+              "levels": {
+                "Lv0": "能准确同步信息",
+                "Lv1": "能澄清职责、计划和局部冲突",
+                "Lv2": "建立决策机制并持续推动结果",
+                "Lv3": "统一复杂目标并化解关键冲突",
+                "Lv4": "形成组织级高效协作方法"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "跨团队项目",
+            "共识与决策记录",
+            "冲突解决",
+            "资源协调",
+            "多团队共同交付结果"
+          ],
+          "verificationTypes": [
+            "solution_design",
+            "evaluation"
+          ],
+          "evaluationCriteria": {
+            "solution_design": [
+              "能够界定问题、目标用户和约束条件",
+              "方案完整覆盖协作范围、共识质量等模型评价维度",
+              "给出可执行的推进路径、关键产出和协作方式",
+              "识别主要风险、失败条件与应对方案",
+              "说明落地验证方式和预期结果"
+            ],
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ]
+          }
+        },
+        {
+          "competencyId": "product-launch",
+          "name": "产品上线能力",
+          "description": "把产品方案转化为可运行、可观测并可持续优化的线上结果。",
+          "prerequisites": [
+            "product-design",
+            "project-management",
+            "cross-functional-collaboration"
+          ],
+          "evaluationDimensions": [
+            {
+              "dimensionId": "launch-ownership",
+              "name": "上线负责范围",
+              "description": "从准备、发布到运营验证的负责程度。",
+              "levels": {
+                "Lv0": "参与测试或上线准备",
+                "Lv1": "独立负责功能上线和基础验收",
+                "Lv2": "负责完整发布、监控和结果验证闭环",
+                "Lv3": "管理复杂发布、规模风险和持续运营",
+                "Lv4": "建立组织级发布与产品运营体系"
+              }
+            },
+            {
+              "dimensionId": "launch-outcome",
+              "name": "上线结果",
+              "description": "上线质量、用户采用和业务结果的可验证程度。",
+              "levels": {
+                "Lv0": "完成局部交付但无结果证据",
+                "Lv1": "功能稳定上线并通过基础验收",
+                "Lv2": "上线后获得采用或业务结果验证",
+                "Lv3": "实现规模化上线并持续提升核心结果",
+                "Lv4": "形成行业级交付质量或运营标准"
+              }
+            }
+          ],
+          "evidenceExamples": [
+            "上线清单",
+            "灰度与发布方案",
+            "监控与回滚机制",
+            "用户采用数据",
+            "上线后的业务结果"
+          ],
+          "verificationTypes": [
+            "solution_design",
+            "evaluation",
+            "metric_design"
+          ],
+          "evaluationCriteria": {
+            "solution_design": [
+              "能够界定问题、目标用户和约束条件",
+              "方案完整覆盖上线负责范围、上线结果等模型评价维度",
+              "给出可执行的推进路径、关键产出和协作方式",
+              "识别主要风险、失败条件与应对方案",
+              "说明落地验证方式和预期结果"
+            ],
+            "evaluation": [
+              "明确评价目标、成功标准和基线",
+              "选择与目标一致的指标并说明理由",
+              "能够使用数据或事实验证判断",
+              "区分相关性与因果关系并识别干扰因素",
+              "根据评估结果提出具体迭代动作"
+            ],
+            "metric_design": [
+              "定义与业务目标一致的核心目标指标",
+              "设计能反映关键过程的过程指标",
+              "设计可验证最终价值的结果指标",
+              "补充异常、质量或护栏指标",
+              "说明指标之间的关系、口径和决策用途"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

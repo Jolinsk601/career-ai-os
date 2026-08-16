@@ -69,7 +69,6 @@ export function hasStageAbilityEvidence(context: TaskAgentContext): boolean {
     return Boolean(
       ability &&
       ability.level >= 3 &&
-      ability.confidence >= 0.65 &&
       ability.evidence.length > 0,
     );
   });

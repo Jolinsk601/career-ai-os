@@ -1,0 +1,143 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
+
+import { useUser } from "@/contexts/user-context";
+import type { User } from "@/types/user-data";
+
+type AuthMode = "login" | "register";
+
+export default function LoginPage() {
+  const router = useRouter();
+  const { user, isLoading, completeAuthentication } = useUser();
+  const [mode, setMode] = useState<AuthMode>("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      const response = await fetch(`/api/auth/${mode}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const payload = (await response.json()) as {
+        user?: User;
+        error?: string;
+      };
+      if (!response.ok || !payload.user) {
+        throw new Error(payload.error ?? "账号操作失败，请重试。");
+      }
+      await completeAuthentication(payload.user);
+      router.replace("/");
+    } catch (submitError) {
+      setError(
+        submitError instanceof Error ? submitError.message : "账号操作失败。",
+      );
+      setIsSubmitting(false);
+    }
+  };
+
+  if (!isLoading && user) {
+    return (
+      <main className="flex min-h-svh items-center justify-center bg-[#f7f9fc] px-5 text-slate-950">
+        <section className="w-full max-w-md rounded-[2rem] border border-white bg-white/85 p-8 text-center shadow-xl shadow-slate-200/60">
+          <p className="text-xs font-semibold text-blue-600">CAREER OS ACCOUNT</p>
+          <h1 className="mt-3 text-2xl font-semibold">职业成长档案已登录</h1>
+          <p className="mt-3 text-sm text-slate-500">{user.email}</p>
+          <Link href="/" className="mt-6 inline-flex h-11 items-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white">
+            进入我的 Career OS
+          </Link>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <main className="relative flex min-h-svh items-center justify-center overflow-hidden bg-[#f7f9fc] px-5 py-12 text-slate-950">
+      <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+        <div className="absolute -left-32 top-24 size-96 rounded-full bg-cyan-200/35 blur-3xl" />
+        <div className="absolute -right-40 -top-28 size-[32rem] rounded-full bg-violet-200/40 blur-3xl" />
+      </div>
+
+      <section className="relative w-full max-w-md rounded-[2rem] border border-white/90 bg-white/85 p-7 shadow-[0_28px_80px_-30px_rgba(30,41,59,0.3)] backdrop-blur-2xl sm:p-9">
+        <Link href="/" className="text-xs font-semibold text-slate-500 hover:text-slate-900">← 返回 Career OS</Link>
+        <p className="mt-8 text-xs font-semibold tracking-[0.18em] text-blue-600">PERSONAL CAREER OS</p>
+        <h1 className="mt-3 text-3xl font-semibold tracking-[-0.035em]">
+          {mode === "login" ? "登录你的职业成长档案" : "创建个人 Career OS"}
+        </h1>
+        <p className="mt-3 text-sm leading-7 text-slate-500">
+          {mode === "login"
+            ? "重新进入时自动恢复职业画像、目标、路线和历史任务。"
+            : "注册后会自动保存并迁移当前游客体验产生的职业数据。"}
+        </p>
+
+        <div className="mt-7 grid grid-cols-2 rounded-xl bg-slate-100 p-1">
+          {(["login", "register"] as const).map((item) => (
+            <button
+              key={item}
+              type="button"
+              onClick={() => { setMode(item); setError(null); }}
+              className={`h-10 rounded-lg text-sm font-semibold transition ${
+                mode === item ? "bg-white text-slate-950 shadow-sm" : "text-slate-500"
+              }`}
+            >
+              {item === "login" ? "登录" : "注册"}
+            </button>
+          ))}
+        </div>
+
+        <form onSubmit={submit} className="mt-6 space-y-4">
+          <label className="block">
+            <span className="text-xs font-semibold text-slate-600">邮箱</span>
+            <input
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="you@example.com"
+              className="mt-2 h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs font-semibold text-slate-600">密码</span>
+            <input
+              type="password"
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              required
+              minLength={8}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="至少 8 位"
+              className="mt-2 h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
+            />
+          </label>
+          {error ? <p className="text-sm font-medium text-rose-600" role="alert">{error}</p> : null}
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="h-12 w-full rounded-xl bg-slate-950 text-sm font-semibold text-white disabled:cursor-wait disabled:opacity-60"
+          >
+            {isSubmitting
+              ? "正在同步职业档案…"
+              : mode === "login"
+                ? "登录并进入 Career OS"
+                : "注册并保存职业档案"}
+          </button>
+        </form>
+
+        <p className="mt-5 text-center text-xs leading-6 text-slate-400">
+          暂不登录也可以继续游客体验，数据只保存在当前浏览器会话。
+        </p>
+      </section>
+    </main>
+  );
+}

@@ -1,10 +1,9 @@
-import {
-  createStableId,
-  toAbilityLevel,
-  uniqueStrings,
-} from "@/lib/career-model-utils";
-import { calculateCareerMatchMetrics } from "@/lib/career-match-metrics";
-import type { AbilityCategory, AbilityTag } from "@/types/ability";
+import { createStableId, uniqueStrings } from "@/lib/career-model-utils";
+import type { AbilityCategory, AbilityLevel, AbilityTag } from "@/types/ability";
+import type {
+  AbilityAssessment,
+  ExperienceFact,
+} from "@/types/career-competency";
 import type { CareerGoal } from "@/types/career-goal";
 import type {
   CareerProfileCalibration,
@@ -17,159 +16,148 @@ export interface CareerProfileCalibrationService {
     initialProfile: UserProfile,
     selectedCareerGoal: CareerGoal,
     resume: ResumeProfileDraft,
+    file?: File | null,
   ): Promise<CareerProfileCalibration>;
 }
 
-interface ResumeAbilityRule {
-  name: string;
-  category: AbilityCategory;
-  keywords: readonly string[];
+const leadershipCompetencies = new Set([
+  "project-management",
+  "cross-team-collaboration",
+]);
+
+function toAbilityLevel(
+  level: Exclude<AbilityAssessment["level"], null>,
+): AbilityLevel {
+  return Number(level.slice(2)) as AbilityLevel;
 }
 
-/** 仅复用项目现有能力名称，不引入新的职业能力体系。 */
-const resumeAbilityRules: readonly ResumeAbilityRule[] = [
-  { name: "需求分析", category: "domain", keywords: ["需求", "产品方案", "用户研究"] },
-  { name: "用户理解", category: "domain", keywords: ["用户", "用户洞察", "调研"] },
-  { name: "数据分析", category: "domain", keywords: ["数据", "指标", "分析"] },
-  { name: "项目管理", category: "leadership", keywords: ["项目", "统筹", "项目管理"] },
-  { name: "沟通协调", category: "transferable", keywords: ["协作", "沟通", "跨团队"] },
-  { name: "执行推进", category: "transferable", keywords: ["推进", "落地", "交付"] },
-  { name: "商业理解", category: "domain", keywords: ["商业", "营收", "业务"] },
-  { name: "运营策略", category: "domain", keywords: ["运营策略", "运营", "策略"] },
-  { name: "用户增长", category: "domain", keywords: ["增长", "拉新", "留存"] },
-  { name: "管理能力", category: "leadership", keywords: ["团队管理", "带团队", "管理"] },
-  { name: "行业认知", category: "domain", keywords: ["行业研究", "行业", "赛道"] },
-  { name: "AI产品设计", category: "domain", keywords: ["AI产品", "人工智能产品", "智能产品"] },
-  { name: "LLM基础理解", category: "domain", keywords: ["LLM", "大模型", "Prompt", "Agent"] },
-  { name: "SQL", category: "tool", keywords: ["SQL", "数据库"] },
-  { name: "数据可视化", category: "tool", keywords: ["数据可视化", "BI", "看板"] },
-];
+function getAbilityCategory(assessment: AbilityAssessment): AbilityCategory {
+  return leadershipCompetencies.has(assessment.competencyId)
+    ? "leadership"
+    : "domain";
+}
 
-function calibrateAbilities(
-  initialProfile: UserProfile,
-  resume: ResumeProfileDraft,
-): AbilityTag[] {
-  const resumeText = resume.textContent?.toLocaleLowerCase() ?? "";
-  const abilityByName = new Map(
-    initialProfile.abilityTags.map((ability) => [
-      ability.name.toLocaleLowerCase(),
-      { ...ability, evidence: [...ability.evidence] },
-    ]),
+function describeEvidence(
+  assessment: AbilityAssessment,
+  factById: ReadonlyMap<string, ExperienceFact>,
+): string[] {
+  return uniqueStrings(
+    assessment.evidence.map((evidence) => {
+      const fact = factById.get(evidence.factId);
+      if (!fact) return "";
+      const context = fact.project ?? fact.role ?? fact.company ?? "简历经历";
+      const reference = fact.sourceReference ?? fact.statement;
+      return `来自${context}中的“${reference}”`;
+    }),
   );
-
-  if (!resumeText) return [...abilityByName.values()];
-
-  for (const rule of resumeAbilityRules) {
-    const matchedKeywords = rule.keywords.filter((keyword) =>
-      resumeText.includes(keyword.toLocaleLowerCase()),
-    );
-    if (matchedKeywords.length === 0) continue;
-
-    const key = rule.name.toLocaleLowerCase();
-    const existing = abilityByName.get(key);
-    const resumeEvidence = `简历内容包含“${matchedKeywords.slice(0, 3).join("、")}”相关经历`;
-
-    abilityByName.set(
-      key,
-      existing
-        ? {
-            ...existing,
-            level: toAbilityLevel(existing.level + 1),
-            source: "ai-inferred",
-            confidence: Math.max(existing.confidence, 0.86),
-            evidence: uniqueStrings([...existing.evidence, resumeEvidence]),
-          }
-        : {
-            id: createStableId("ability", rule.name),
-            name: rule.name,
-            category: rule.category,
-            level: matchedKeywords.length >= 2 ? 3 : 2,
-            source: "ai-inferred",
-            confidence: 0.82,
-            evidence: [resumeEvidence],
-          },
-    );
-  }
-
-  return [...abilityByName.values()];
 }
 
-/** 当前阶段的本地确定性校准 Agent；接口可直接替换为服务端 LLM 实现。 */
-export class MockCareerProfileCalibrationService
-  implements CareerProfileCalibrationService
-{
-  async calibrateCareerProfile(
-    initialProfile: UserProfile,
-    selectedCareerGoal: CareerGoal,
-    resume: ResumeProfileDraft,
-  ): Promise<CareerProfileCalibration> {
-    const currentAbilityTags = calibrateAbilities(initialProfile, resume);
-    const profileWithCalibratedAbilities: UserProfile = {
-      ...initialProfile,
-      abilityTags: currentAbilityTags,
-    };
-    const matchMetrics = calculateCareerMatchMetrics(
-      profileWithCalibratedAbilities,
-      selectedCareerGoal,
-    );
-    const abilityGaps = matchMetrics.abilityGaps
-      .filter((gap) => gap.gapLevel > 0)
-      .map((gap) => gap.ability);
-    const targetMatchScore = matchMetrics.matchScore;
-    const strengths = uniqueStrings([
-      ...initialProfile.strengths,
-      ...currentAbilityTags
-        .filter((ability) => ability.level >= 3)
-        .map((ability) => ability.name),
-    ]).slice(0, 8);
-    const sourceLabel =
-      resume.source === "text"
-        ? "文本简历"
-        : resume.fileName ?? "已上传简历文件";
-    const now = new Date().toISOString();
-    const calibratedProfile: UserProfile = {
-      ...initialProfile,
-      summary: `结合快速问卷与${sourceLabel}完成职业画像校准，当前识别出 ${currentAbilityTags.length} 项能力证据。`,
-      abilityTags: currentAbilityTags,
-      strengths,
-      weaknesses:
-        abilityGaps.length > 0
-          ? abilityGaps.map((ability) => `目标能力“${ability}”证据仍需补充`)
-          : initialProfile.weaknesses,
-      confidence: Number(
-        Math.min(
-          0.98,
-          initialProfile.confidence + (resume.textContent ? 0.1 : 0.04),
-        ).toFixed(2),
+function toAbilityTags(
+  assessments: AbilityAssessment[],
+  experienceFacts: ExperienceFact[],
+): AbilityTag[] {
+  const factById = new Map(experienceFacts.map((fact) => [fact.factId, fact]));
+
+  return assessments.flatMap((assessment) =>
+    assessment.assessmentStatus === "assessed"
+      ? [{
+          id: createStableId("ability", assessment.competencyId),
+          competencyId: assessment.competencyId,
+          name: assessment.competency,
+          category: getAbilityCategory(assessment),
+          level: toAbilityLevel(assessment.level),
+          source: "ai-inferred" as const,
+          confidence: assessment.confidence,
+          reasoning: assessment.reasoning,
+          evidence: describeEvidence(assessment, factById),
+        }]
+      : [],
+  );
+}
+
+/**
+ * 把 Career Competency Engine 的评估结果写回现有职业画像契约。
+ * 本层只做数据映射和下游指标同步，不再根据关键词生成能力等级。
+ */
+export function buildCareerProfileCalibration(
+  initialProfile: UserProfile,
+  selectedCareerGoal: CareerGoal,
+  resume: ResumeProfileDraft,
+  rawResumeText: string,
+  experienceFacts: ExperienceFact[],
+  abilityAssessments: AbilityAssessment[],
+): CareerProfileCalibration {
+  const currentAbilityTags = toAbilityTags(abilityAssessments, experienceFacts);
+  const abilityGaps: string[] = [];
+  const assessedAbilities = abilityAssessments.filter(
+    (assessment) => assessment.assessmentStatus === "assessed",
+  );
+  const strengths = assessedAbilities
+    .filter(
+      (assessment) =>
+        toAbilityLevel(assessment.level) >= 3,
+    )
+    .sort(
+      (left, right) =>
+        toAbilityLevel(right.level) - toAbilityLevel(left.level) ||
+        left.competencyId.localeCompare(right.competencyId),
+    )
+    .slice(0, 8)
+    .map((assessment) => assessment.competency);
+  const sourceLabel =
+    resume.source === "text"
+      ? "文本简历"
+      : resume.fileName ?? "已上传简历文件";
+  const now = new Date().toISOString();
+  const averageConfidence =
+    assessedAbilities.reduce(
+      (total, assessment) => total + assessment.confidence,
+      0,
+    ) / Math.max(1, assessedAbilities.length);
+  const calibratedProfile: UserProfile = {
+    ...initialProfile,
+    summary: `已通过 Resume Analysis Agent 提取 ${experienceFacts.length} 条经历事实，并依据${selectedCareerGoal.roleName}胜任力模型完成 ${assessedAbilities.length} 项能力评估；${abilityAssessments.length - assessedAbilities.length} 项能力待补充验证。`,
+    abilityTags: currentAbilityTags,
+    strengths,
+    weaknesses:
+      abilityGaps.length > 0
+        ? abilityGaps.map((ability) => `目标能力“${ability}”仍需提升`)
+        : [],
+    confidence: Number(averageConfidence.toFixed(2)),
+    updatedAt: now,
+  };
+  const strongestAssessments = assessedAbilities
+    .filter((assessment) => assessment.evidence.length > 0)
+    .sort(
+      (left, right) =>
+        toAbilityLevel(right.level) - toAbilityLevel(left.level) ||
+        left.competencyId.localeCompare(right.competencyId),
+    )
+    .slice(0, 2);
+
+  return {
+    calculationVersion: "v1.0-competency-engine",
+    profileId: initialProfile.id,
+    goalId: selectedCareerGoal.goalId,
+    capabilityAssessmentVersion: 0,
+    calibratedProfile,
+    currentAbilityTags,
+    experienceFacts,
+    abilityAssessments,
+    strengths,
+    abilityGaps,
+    targetMatchScore: 0,
+    matchReasons: uniqueStrings([
+      ...strongestAssessments.map(
+        (assessment) =>
+          `${assessment.competency} ${assessment.level}：${assessment.reasoning}`,
       ),
-      updatedAt: now,
-    };
-
-    return {
-      calculationVersion: "v0.2.1-complementary",
-      profileId: initialProfile.id,
-      goalId: selectedCareerGoal.goalId,
-      calibratedProfile,
-      currentAbilityTags,
-      strengths,
-      abilityGaps,
-      targetMatchScore,
-      matchReasons: uniqueStrings([
-        strengths.length > 0
-          ? `已识别${strengths.slice(0, 3).join("、")}等优势`
-          : "已建立基础职业经历证据",
-        abilityGaps.length > 0
-          ? `仍需补充${abilityGaps.slice(0, 3).join("、")}`
-          : "核心能力证据与目标要求基本匹配",
-        `目标方向为${selectedCareerGoal.roleName}`,
-      ]),
-      source: resume.source,
-      sourceLabel,
-      resumeSavedAt: resume.savedAt,
-      analyzedAt: now,
-    };
-  }
+      "能力 Gap 将在目标岗位 JD 分析完成后生成",
+    ]).slice(0, 3),
+    source: resume.source,
+    sourceLabel,
+    rawResumeText,
+    resumeSavedAt: resume.savedAt,
+    analyzedAt: now,
+  };
 }
-
-export const mockCareerProfileCalibrationService =
-  new MockCareerProfileCalibrationService();

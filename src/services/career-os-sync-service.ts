@@ -1,9 +1,15 @@
 import { careerGapAnalysisService } from "@/services/career-gap-analysis";
 import { growthRoadmapService } from "@/services/growth-roadmap";
+import { createGrowthRoadmapInput } from "@/services/growth-roadmap-service";
 import type { CareerGapAnalysis } from "@/types/career-analysis";
 import type { CareerGoal } from "@/types/career-goal";
-import type { GrowthRoadmap } from "@/types/growth-roadmap";
+import type { CareerProfileCalibration } from "@/types/career-profile";
+import type {
+  CompletedCapability,
+  GrowthRoadmap,
+} from "@/types/growth-roadmap";
 import type { UserProfile } from "@/types/user-profile";
+import type { TargetRoleProfile } from "@/types/jd-analysis";
 
 export interface CareerOsSyncResult {
   gapAnalysis: CareerGapAnalysis;
@@ -14,6 +20,9 @@ export interface CareerOsSyncService {
   synchronizeCareerPlan(
     userProfile: UserProfile,
     careerGoal: CareerGoal,
+    targetRoleProfile?: TargetRoleProfile | null,
+    calibration?: CareerProfileCalibration | null,
+    completedCapabilities?: CompletedCapability[],
   ): Promise<CareerOsSyncResult>;
 }
 
@@ -25,15 +34,27 @@ class DefaultCareerOsSyncService implements CareerOsSyncService {
   async synchronizeCareerPlan(
     userProfile: UserProfile,
     careerGoal: CareerGoal,
+    targetRoleProfile?: TargetRoleProfile | null,
+    calibration?: CareerProfileCalibration | null,
+    completedCapabilities: CompletedCapability[] = [],
   ): Promise<CareerOsSyncResult> {
     const gapAnalysis = await careerGapAnalysisService.analyzeCareerGap(
       userProfile,
       careerGoal,
+      targetRoleProfile,
+      calibration,
     );
     const roadmap = await growthRoadmapService.generateGrowthRoadmap(
-      userProfile,
-      careerGoal,
-      gapAnalysis,
+      {
+        ...createGrowthRoadmapInput(
+          userProfile,
+          careerGoal,
+          gapAnalysis,
+          targetRoleProfile,
+          calibration,
+        ),
+        completedCapabilities,
+      },
     );
 
     return { gapAnalysis, roadmap };

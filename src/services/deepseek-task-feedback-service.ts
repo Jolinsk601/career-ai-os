@@ -1,5 +1,5 @@
 import type { AIProvider } from "@/providers/ai-provider";
-import { deepSeekProvider } from "@/providers/deepseek-provider";
+import { aiGatewayProvider } from "@/services/ai-gateway";
 import type {
   DailyTask,
   LearningMode,
@@ -39,7 +39,7 @@ function parseLearningMode(value: unknown): LearningMode | null {
 }
 
 export class DeepSeekTaskFeedbackService implements TaskFeedbackService {
-  constructor(private readonly provider: AIProvider = deepSeekProvider) {}
+  constructor(private readonly provider: AIProvider = aiGatewayProvider) {}
 
   async analyzeTaskFeedback(
     context: TaskAgentContext,
@@ -66,10 +66,9 @@ export class DeepSeekTaskFeedbackService implements TaskFeedbackService {
         task,
         feedback,
         currentAbilityEvidence: context.userProfile.abilityTags.map(
-          ({ name, level, confidence, evidence }) => ({
+          ({ name, level, evidence }) => ({
             name,
             level,
-            confidence,
             evidence: evidence.slice(-3),
           }),
         ),

@@ -2,21 +2,28 @@
 
 import Link from "next/link";
 import { useSyncExternalStore, type ReactNode } from "react";
+import { UserAccountEntry } from "@/components/user-account-entry";
 
 import {
+  createCareerGapAnalysisContext,
+  isCareerGapAnalysisContextEqual,
+} from "@/lib/career-gap-context";
+import {
   getCareerWorkspaceSnapshot,
+  careerWorkspaceChangeEvent,
   loadAbilityProgress,
-  loadCareerAssets,
+  loadCareerGapAnalysis,
   loadCareerProfileCalibration,
   loadDailyTasks,
   loadGrowthRoadmap,
+  loadActiveTargetRoleProfile,
   loadResumeProfileDraft,
   loadSelectedCareerGoal,
   loadUserProfile,
 } from "@/lib/career-session-storage";
-import { calculateCareerMatchMetrics } from "@/lib/career-match-metrics";
 import { getRoadmapCurrentDay } from "@/lib/growth-roadmap-planning";
 import type { CareerState } from "@/types/career-state";
+import { useUser } from "@/contexts/user-context";
 
 interface CareerHomeGateProps {
   children: ReactNode;
@@ -31,7 +38,11 @@ const careerStateLabels: Record<CareerState, string> = {
 
 function subscribeToSessionStorage(onStoreChange: () => void): () => void {
   window.addEventListener("storage", onStoreChange);
-  return () => window.removeEventListener("storage", onStoreChange);
+  window.addEventListener(careerWorkspaceChangeEvent, onStoreChange);
+  return () => {
+    window.removeEventListener("storage", onStoreChange);
+    window.removeEventListener(careerWorkspaceChangeEvent, onStoreChange);
+  };
 }
 
 function getServerSessionSnapshot(): string {
@@ -39,6 +50,7 @@ function getServerSessionSnapshot(): string {
 }
 
 export function CareerHomeGate({ children }: CareerHomeGateProps) {
+  const { isLoading } = useUser();
   const sessionSnapshot = useSyncExternalStore(
     subscribeToSessionStorage,
     getCareerWorkspaceSnapshot,
@@ -46,6 +58,17 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
   );
   const profile = sessionSnapshot ? loadUserProfile() : null;
   const goal = sessionSnapshot ? loadSelectedCareerGoal() : null;
+
+  if (isLoading) {
+    return (
+      <main className="flex min-h-svh items-center justify-center bg-[#f7f9fc]">
+        <div className="text-center text-sm text-slate-500">
+          <span className="mx-auto mb-4 block size-7 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600" />
+          正在加载你的 Career OS…
+        </div>
+      </main>
+    );
+  }
 
   if (!sessionSnapshot || !profile || goal?.profileId !== profile.id) {
     return children;
@@ -61,16 +84,22 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
     (progress) =>
       progress.profileId === profile.id && progress.goalId === goal.goalId,
   );
-  const careerAssets = loadCareerAssets().filter(
-    (asset) =>
-      asset.profileId === profile.id && asset.goalId === goal.goalId,
-  );
   const currentStage = roadmap?.stages.find(
     (stage) => stage.stageId === roadmap.currentStage,
-  );
-  const currentStageIndex = roadmap?.stages.findIndex(
-    (stage) => stage.stageId === roadmap.currentStage,
-  ) ?? -1;
+  ) ?? roadmap?.completedStages.at(-1);
+  const currentStageIndex = roadmap
+    ? roadmap.roadmapStatus === "completed"
+      ? Math.max(0, roadmap.completedStages.length - 1)
+      : roadmap.completedStages.length + Math.max(
+          0,
+          roadmap.stages.findIndex(
+            (stage) => stage.stageId === roadmap.currentStage,
+          ),
+        )
+    : -1;
+  const totalRoadmapStages = roadmap
+    ? roadmap.completedStages.length + roadmap.stages.length
+    : 0;
   const currentDay = roadmap ? getRoadmapCurrentDay(roadmap) : null;
   const pendingTask = tasks.find((task) => task.status !== "completed") ?? null;
   const completedTaskCount = tasks.filter(
@@ -84,44 +113,62 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
   ).slice(0, 6);
   const hasResume =
     resume?.profileId === profile.id && resume.goalId === goal.goalId;
-  const abilityMatchScore =
-    calibration?.profileId === profile.id && calibration.goalId === goal.goalId
-      ? calibration.targetMatchScore
-      : calculateCareerMatchMetrics(profile, goal).matchScore;
+  const activeTargetRoleProfile = loadActiveTargetRoleProfile(goal.goalId);
+  const gapAnalysis = loadCareerGapAnalysis();
+  const hasCurrentGapAnalysis = Boolean(
+    gapAnalysis &&
+      activeTargetRoleProfile &&
+      gapAnalysis.goalId === goal.goalId &&
+      gapAnalysis.targetRoleProfileId === activeTargetRoleProfile.id &&
+      isCareerGapAnalysisContextEqual(
+        gapAnalysis.analysisContext,
+        createCareerGapAnalysisContext(activeTargetRoleProfile, calibration),
+      ),
+  );
+  const abilityMatchScore = hasCurrentGapAnalysis
+    ? Math.max(0, Math.min(1, 1 - (gapAnalysis?.overallGapScore ?? 1)))
+    : calibration?.profileId === profile.id && calibration.goalId === goal.goalId
+    ? calibration.targetMatchScore
+    : 0;
+  const displayedTargetRole =
+    activeTargetRoleProfile?.companyName
+      ? `${activeTargetRoleProfile.targetRoleName} · ${activeTargetRoleProfile.companyName}`
+      : activeTargetRoleProfile?.targetRoleName ?? goal.roleName;
 
   const quickNavigation = [
+    {
+      title: "能力Gap分析",
+      description: activeTargetRoleProfile
+        ? "查看目标岗位能力差距"
+        : "上传目标岗位 JD 后开始分析",
+      href: activeTargetRoleProfile ? "/career-gap" : "/jd-analysis",
+      index: "01",
+      tone: "blue" as const,
+    },
+    {
+      title: "成长路线",
+      description: roadmap
+        ? roadmap.roadmapStatus === "completed"
+          ? `${totalRoadmapStages} 个阶段已完成`
+          : `${totalRoadmapStages} 个阶段已规划`
+        : "系统将在能力分析后自动同步",
+      href: "/growth-roadmap",
+      index: "02",
+      tone: "violet" as const,
+    },
     {
       title: "任务中心",
       description: `${completedTaskCount} 项任务已完成`,
       href: "/daily-tasks",
-      index: "01",
+      index: "03",
       tone: "blue" as const,
     },
     {
       title: "能力成长中心",
       description: `${abilityProgress.length} 条能力变化记录`,
       href: "/ability-growth",
-      index: "02",
-      tone: "emerald" as const,
-    },
-    {
-      title: "资产中心",
-      description:
-        careerAssets.length > 0
-          ? `${careerAssets.length} 项职业资产已沉淀`
-          : "沉淀任务作品与能力证明",
-      href: "/career-assets",
-      index: "03",
-      tone: "amber" as const,
-    },
-    {
-      title: "成长路线",
-      description: roadmap
-        ? `${roadmap.stages.length} 个阶段已规划`
-        : "系统将在档案校准后自动同步",
-      href: "/growth-roadmap",
       index: "04",
-      tone: "violet" as const,
+      tone: "emerald" as const,
     },
     {
       title: "AI 职业教练 Agent",
@@ -152,7 +199,7 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
               <p className="text-[10px] uppercase tracking-[0.22em] text-slate-400">AI Career OS</p>
             </div>
           </Link>
-          <span className="rounded-full border border-white/90 bg-white/70 px-3 py-2 text-xs font-medium text-slate-500 shadow-sm backdrop-blur-xl">成长工作台</span>
+          <UserAccountEntry />
         </header>
 
         <section className="pb-6 pt-5" aria-labelledby="dashboard-title">
@@ -183,7 +230,7 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                <StatusItem label="目标岗位" value={goal.roleName} />
+                <StatusItem label="目标岗位" value={displayedTargetRole} />
                 <StatusItem label="目标周期" value={roadmap ? `${roadmap.targetDurationDays} 天` : profile.careerPreference.targetPeriod ?? "待设置"} />
                 <StatusItem label="当前阶段" value={currentStage?.stageName ?? "系统同步中"} />
                 <StatusItem label="能力匹配度" value={`${Math.round(abilityMatchScore * 100)}%`} />
@@ -191,17 +238,58 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
             </div>
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
               <p className="text-xs text-slate-400">简历用于校准真实经历、项目和能力证据。</p>
-              <Link href="/career-profile?mode=resume" className="inline-flex h-10 items-center rounded-xl bg-slate-950 px-4 text-xs font-semibold text-white hover:bg-slate-800">{hasResume ? "更新简历与职业画像" : "上传简历，完善职业画像"}</Link>
+              <div className="flex flex-wrap gap-2">
+                <Link href="/career-profile?mode=resume" className="inline-flex min-h-10 items-center rounded-xl bg-slate-950 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800">{hasResume ? "更新简历与职业画像" : "上传简历，完善职业画像"}</Link>
+                <Link href="/jd-analysis" className="inline-flex min-h-10 items-center rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-700 transition hover:border-blue-300 hover:bg-blue-100">上传目标岗位JD，让AI精准分析</Link>
+              </div>
             </div>
           </section>
 
-          <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div className="mt-4 grid gap-4 lg:grid-cols-3">
+            <Link
+              href={activeTargetRoleProfile ? "/career-gap" : "/jd-analysis"}
+              className="group rounded-[1.75rem] border border-blue-100 bg-blue-50/75 p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg"
+            >
+              <div className="flex h-full flex-col justify-between gap-5">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-semibold text-blue-600">能力Gap分析</p>
+                    <h2 className="mt-2 text-xl font-semibold">
+                      {activeTargetRoleProfile
+                        ? "已完成目标岗位能力评估"
+                        : "等待目标岗位能力信息"}
+                    </h2>
+                    <p className="mt-2 text-sm leading-6 text-slate-500">
+                      {activeTargetRoleProfile
+                        ? "查看当前能力与目标岗位要求之间的差距。"
+                        : "上传目标岗位JD后，系统将分析你的能力差距。"}
+                    </p>
+                  </div>
+                  <span className="text-blue-500 transition-transform group-hover:translate-x-0.5">→</span>
+                </div>
+                <p className="text-xs font-semibold text-blue-700">
+                  {activeTargetRoleProfile
+                    ? "查看距离目标岗位还缺哪些能力 →"
+                    : "上传目标岗位 JD →"}
+                </p>
+              </div>
+            </Link>
+
             <Link href="/growth-roadmap" className="group rounded-[1.75rem] border border-violet-100 bg-violet-50/75 p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg">
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <p className="text-xs font-semibold text-violet-600">成长路线</p>
                   <h2 className="mt-2 text-xl font-semibold">{currentStage?.stageName ?? "成长路线同步中"}</h2>
-                  <p className="mt-2 line-clamp-2 text-sm leading-6 text-slate-500">{currentStage?.objective ?? "完善职业档案后，系统会自动生成目标路径。"}</p>
+                  <p className="mt-2 text-xs font-semibold text-violet-700">
+                    {activeTargetRoleProfile
+                      ? "基于能力Gap分析生成"
+                      : "完成目标岗位JD分析后生成"}
+                  </p>
+                  <p className="mt-2 text-sm leading-6 text-slate-500">
+                    {roadmap
+                      ? "根据当前能力差距生成成长阶段："
+                      : "系统会根据你的目标岗位与能力差距生成成长阶段。"}
+                  </p>
                 </div>
                 <span className="text-violet-500 transition-transform group-hover:translate-x-0.5">→</span>
               </div>
@@ -217,7 +305,7 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
                       </div>
                     ))}
                   </div>
-                  <p className="mt-3 text-xs font-semibold text-violet-700">阶段 {currentStageIndex + 1} / {roadmap.stages.length} · Day {currentDay} / {roadmap.targetDurationDays}</p>
+                  <p className="mt-3 text-xs font-semibold text-violet-700">阶段 {currentStageIndex + 1} / {totalRoadmapStages} · Day {currentDay} / {roadmap.targetDurationDays}</p>
                 </div>
               ) : (
                 <p className="mt-4 text-xs font-semibold text-violet-700">等待职业档案校准</p>
