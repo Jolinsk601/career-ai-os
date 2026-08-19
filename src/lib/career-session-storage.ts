@@ -3,6 +3,7 @@ import type { CareerAsset } from "@/types/career-asset";
 import type { CareerCoachConversation } from "@/types/career-coach";
 import type { CareerGapAnalysis } from "@/types/career-analysis";
 import type { CareerGoal } from "@/types/career-goal";
+import type { CareerGoalAnalysis } from "@/types/career-goal-analysis";
 import type {
   CareerProfileCalibration,
   ResumeProfileDraft,
@@ -37,6 +38,7 @@ let suppressWorkspaceChange = false;
 const storageKeys = {
   userProfile: "career-ai-os:user-profile:v1",
   selectedCareerGoal: "career-ai-os:selected-career-goal:v1",
+  careerGoalAnalysis: "career-ai-os:career-goal-analysis:v1",
   careerGapAnalysis: "career-ai-os:career-gap-analysis:v1",
   growthRoadmap: "career-ai-os:growth-roadmap:v1",
   completedCapabilities: "career-ai-os:completed-capabilities:v1",
@@ -57,6 +59,7 @@ const storageKeys = {
 
 const downstreamStorageKeys = [
   storageKeys.selectedCareerGoal,
+  storageKeys.careerGoalAnalysis,
   storageKeys.careerGapAnalysis,
   storageKeys.growthRoadmap,
   storageKeys.completedCapabilities,
@@ -103,6 +106,7 @@ export function getCareerWorkspaceSnapshot(): string {
   return JSON.stringify([
     window.sessionStorage.getItem(storageKeys.userProfile),
     window.sessionStorage.getItem(storageKeys.selectedCareerGoal),
+    window.sessionStorage.getItem(storageKeys.careerGoalAnalysis),
     window.sessionStorage.getItem(storageKeys.resumeProfileDraft),
     window.sessionStorage.getItem(storageKeys.careerProfileCalibration),
     window.sessionStorage.getItem(storageKeys.careerGapAnalysis),
@@ -127,6 +131,7 @@ export function exportCareerWorkspace(): CareerWorkspaceSnapshot {
   return {
     userProfile,
     selectedCareerGoal,
+    careerGoalAnalysis: loadCareerGoalAnalysis(),
     resumeProfileDraft: loadResumeProfileDraft(),
     careerProfileCalibration: loadCareerProfileCalibration(),
     careerGapAnalysis: loadCareerGapAnalysis(),
@@ -168,6 +173,7 @@ export function importCareerWorkspace(
     const values: Array<[string, unknown]> = [
       [storageKeys.userProfile, workspace.userProfile],
       [storageKeys.selectedCareerGoal, workspace.selectedCareerGoal],
+      [storageKeys.careerGoalAnalysis, workspace.careerGoalAnalysis ?? null],
       [storageKeys.resumeProfileDraft, workspace.resumeProfileDraft],
       [storageKeys.careerProfileCalibration, workspace.careerProfileCalibration],
       [storageKeys.careerGapAnalysis, importedCareerGapAnalysis],
@@ -241,6 +247,14 @@ export function saveSelectedCareerGoal(goal: CareerGoal): void {
 
 export function loadSelectedCareerGoal(): CareerGoal | null {
   return readSessionValue<CareerGoal>(storageKeys.selectedCareerGoal);
+}
+
+export function saveCareerGoalAnalysis(analysis: CareerGoalAnalysis): void {
+  writeSessionValue(storageKeys.careerGoalAnalysis, analysis);
+}
+
+export function loadCareerGoalAnalysis(): CareerGoalAnalysis | null {
+  return readSessionValue<CareerGoalAnalysis>(storageKeys.careerGoalAnalysis);
 }
 
 function isTargetRoleProfile(value: unknown): value is TargetRoleProfile {

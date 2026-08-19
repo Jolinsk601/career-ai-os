@@ -6,7 +6,8 @@ export type AIUsageFeature =
   | "daily_task"
   | "task_feedback"
   | "capability_assessment"
-  | "career_coach";
+  | "career_coach"
+  | "career_goal_analysis";
 
 export type AIUsageStatus = "pending" | "succeeded" | "failed";
 

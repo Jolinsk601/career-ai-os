@@ -1,6 +1,7 @@
 import type { AbilityProgress } from "./ability-progress";
 import type { CapabilityAssessmentSession } from "./capability-assessment";
 import type { CareerGapAnalysis } from "./career-analysis";
+import type { CareerGoalAnalysis } from "./career-goal-analysis";
 import type { CareerAsset } from "./career-asset";
 import type { CareerCoachConversation } from "./career-coach";
 import type { AbilityAssessment, ExperienceFact } from "./career-competency";
@@ -95,6 +96,8 @@ export interface UserMemory {
 export interface CareerWorkspaceSnapshot {
   userProfile: UserProfile | null;
   selectedCareerGoal: CareerGoal | null;
+  /** 职业目标分析报告；旧工作区没有该字段时按 null 兼容。 */
+  careerGoalAnalysis?: CareerGoalAnalysis | null;
   resumeProfileDraft: ResumeProfileDraft | null;
   careerProfileCalibration: CareerProfileCalibration | null;
   careerGapAnalysis: CareerGapAnalysis | null;

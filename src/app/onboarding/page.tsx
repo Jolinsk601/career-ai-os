@@ -115,7 +115,10 @@ export default function OnboardingPage() {
       .then((profile) => {
         if (isCancelled) return;
         saveUserProfile(profile);
-        router.push("/career-goals");
+        // 职业目标分析报告（包含真实的 LLM 调用、有真实失败率）完全交给
+        // /career-analysis 自己处理生成/加载中/失败/重试的完整生命周期，
+        // onboarding 只负责画像本身，不重复一份逻辑。
+        router.push("/career-analysis");
       })
       .catch(() => {
         if (!isCancelled) {

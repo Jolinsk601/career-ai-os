@@ -189,7 +189,15 @@ export default function CareerGoalsPage() {
       </div>
 
       <div className="relative mx-auto w-full max-w-6xl px-5 py-6 sm:px-8 lg:px-10">
-        <header><BackButton /></header>
+        <header className="flex items-center justify-between gap-3">
+          <BackButton />
+          <Link
+            href="/career-analysis"
+            className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/90 bg-white/70 px-4 text-sm font-medium text-slate-600 shadow-sm backdrop-blur-xl transition hover:text-slate-950"
+          >
+            查看职业发展分析报告
+          </Link>
+        </header>
 
         {status === "loading" ? (
           <section className="flex min-h-[70vh] items-center justify-center" aria-live="polite">
@@ -302,38 +310,34 @@ export default function CareerGoalsPage() {
                           </p>
                         </div>
                       </div>
-                      {!isGrowth ? (
-                        <div className="shrink-0 rounded-2xl bg-gradient-to-br from-blue-600 to-violet-600 px-5 py-4 text-white shadow-lg shadow-blue-200">
-                          <p className="text-[11px] text-white/70">匹配度</p>
-                          <p className="mt-1 text-2xl font-semibold">{Math.round(goal.matchScore * 100)}%</p>
-                        </div>
-                      ) : null}
+                      <div className="shrink-0 rounded-2xl bg-gradient-to-br from-blue-600 to-violet-600 px-5 py-4 text-white shadow-lg shadow-blue-200">
+                        <p className="text-[11px] text-white/70">匹配度</p>
+                        <p className="mt-1 text-2xl font-semibold">{Math.round(goal.matchScore * 100)}%</p>
+                      </div>
                     </div>
 
-                    {!isGrowth ? (
-                      <div className="mt-6 grid gap-4 border-t border-slate-100 pt-6 md:grid-cols-3">
-                        <div>
-                          <h4 className="text-xs font-semibold text-slate-900">推荐原因</h4>
-                          <ul className="mt-3 space-y-2 text-sm leading-6 text-slate-500">
-                            {goal.matchReasons.map((reason) => <li key={reason}>· {reason}</li>)}
-                          </ul>
-                        </div>
-                        <div>
-                          <h4 className="text-xs font-semibold text-emerald-700">已有优势</h4>
-                          <div className="mt-3 flex flex-wrap gap-2">
-                            {goal.userCurrentAdvantages.map((advantage) => (
-                              <span key={advantage} className="rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs text-emerald-700">{advantage}</span>
-                            ))}
-                          </div>
-                        </div>
-                        <div>
-                          <h4 className="text-xs font-semibold text-amber-700">需要补充能力</h4>
-                          <ul className="mt-3 space-y-2 text-sm leading-6 text-slate-500">
-                            {goal.userGapPreview.map((gap) => <li key={gap}>· {gap}</li>)}
-                          </ul>
+                    <div className="mt-6 grid gap-4 border-t border-slate-100 pt-6 md:grid-cols-3">
+                      <div>
+                        <h4 className="text-xs font-semibold text-slate-900">推荐原因</h4>
+                        <ul className="mt-3 space-y-2 text-sm leading-6 text-slate-500">
+                          {goal.matchReasons.map((reason) => <li key={reason}>· {reason}</li>)}
+                        </ul>
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-semibold text-emerald-700">已有优势</h4>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {goal.userCurrentAdvantages.map((advantage) => (
+                            <span key={advantage} className="rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs text-emerald-700">{advantage}</span>
+                          ))}
                         </div>
                       </div>
-                    ) : null}
+                      <div>
+                        <h4 className="text-xs font-semibold text-amber-700">需要补充能力</h4>
+                        <ul className="mt-3 space-y-2 text-sm leading-6 text-slate-500">
+                          {goal.userGapPreview.map((gap) => <li key={gap}>· {gap}</li>)}
+                        </ul>
+                      </div>
+                    </div>
 
                     <div className="mt-6 flex flex-col gap-4 border-t border-slate-100 pt-5 sm:flex-row sm:items-center sm:justify-between">
                       <p className="text-xs text-slate-400">

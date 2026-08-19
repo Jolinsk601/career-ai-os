@@ -159,6 +159,14 @@ export class MockCareerGoalRecommendationService
       ...userProfile.strengths,
     ]);
     const now = new Date().toISOString();
+    // 已具备一定经验（非 unknown/entry）的用户，对在职成长目标的匹配度基线更高。
+    const experienceBonus =
+      userProfile.experienceLevel === "senior" ||
+      userProfile.experienceLevel === "expert"
+        ? 0.2
+        : userProfile.experienceLevel === "mid"
+          ? 0.1
+          : 0;
 
     return growthGoalDefinitions.map((definition): RecommendedCareerGoal => {
       const advantages = definition.requiredAbilities.filter((ability) =>
@@ -167,6 +175,23 @@ export class MockCareerGoalRecommendationService
       const gaps = definition.requiredAbilities.filter(
         (ability) => !includesEvidence(abilityEvidence, ability),
       );
+      const abilityMatchRatio =
+        advantages.length / definition.requiredAbilities.length;
+      const roleAlignmentBonus =
+        userProfile.currentRole &&
+        includesEvidence([userProfile.currentRole], definition.roleName)
+          ? 0.1
+          : 0;
+      const matchScore = roundScore(
+        0.1 + abilityMatchRatio * 0.6 + experienceBonus + roleAlignmentBonus,
+      );
+      const matchReasons = uniqueStrings([
+        advantages.length > 0
+          ? `已具备${advantages.join("、")}相关基础`
+          : "可结合当前岗位经历逐步建立相关基础",
+        `基于当前岗位${userProfile.currentRole ? `“${userProfile.currentRole}”` : "与职业经历"}`,
+        "结合当前职级与下一阶段发展诉求",
+      ]).slice(0, 3);
 
       return {
         goalId: definition.id,
@@ -175,11 +200,8 @@ export class MockCareerGoalRecommendationService
         roleName: definition.roleName,
         roleCategory: "在职成长目标",
         description: definition.description,
-        matchScore: 0,
-        matchReasons: [
-          `基于当前岗位${userProfile.currentRole ? `“${userProfile.currentRole}”` : "与职业经历"}`,
-          "结合当前职级与下一阶段发展诉求",
-        ],
+        matchScore,
+        matchReasons,
         requiredAbilities: [...definition.requiredAbilities],
         userCurrentAdvantages:
           advantages.length > 0 ? advantages : userProfile.strengths.slice(0, 2),

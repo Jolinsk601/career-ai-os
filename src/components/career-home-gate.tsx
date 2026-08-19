@@ -176,10 +176,17 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
       tone: "emerald" as const,
     },
     {
+      title: "职业发展分析报告",
+      description: "查看目标背后的分析和推荐理由",
+      href: "/career-analysis",
+      index: "05",
+      tone: "amber" as const,
+    },
+    {
       title: "AI 职业教练 Agent",
       description: "围绕目标与成长状态获得建议",
       href: "/career-coach",
-      index: "05",
+      index: "06",
       tone: "dark" as const,
     },
   ];
@@ -335,7 +342,7 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
               <h2 id="quick-navigation-title" className="text-base font-semibold">快速导航</h2>
               <p className="text-xs text-slate-400">进入对应工作空间</p>
             </div>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
               {quickNavigation.map((item) => <QuickNavigationCard key={item.title} {...item} />)}
             </div>
           </section>
