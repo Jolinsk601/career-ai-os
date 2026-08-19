@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { BackButton } from "@/components/back-button";
 import { CapabilityAssessmentPanel } from "@/components/capability-assessment-panel";
+import { withRequireAuth } from "@/components/require-auth";
 import {
   createCareerGapAnalysisContext,
   isCareerGapAnalysisContextEqual,
@@ -13,13 +14,18 @@ import {
   loadActiveTargetRoleProfile,
   loadCareerGapAnalysis,
   loadCareerProfileCalibration,
+  loadCompletedCapabilities,
+  loadGrowthRoadmap,
   loadSelectedCareerGoal,
   loadUserProfile,
   saveCareerGapAnalysis,
   saveCareerProfileCalibration,
+  saveGrowthRoadmap,
   saveUserProfile,
 } from "@/lib/career-session-storage";
 import { careerGapAnalysisService } from "@/services/career-gap-analysis";
+import { growthRoadmapService } from "@/services/growth-roadmap";
+import { createGrowthRoadmapInput } from "@/services/growth-roadmap-service";
 import type {
   AbilityGap,
   CareerGapAnalysis,
@@ -28,6 +34,7 @@ import type {
 } from "@/types/career-analysis";
 import type { CareerGoal } from "@/types/career-goal";
 import type { CareerProfileCalibration } from "@/types/career-profile";
+import type { GrowthRoadmap } from "@/types/growth-roadmap";
 import type { TargetRoleProfile } from "@/types/jd-analysis";
 import type { UserProfile } from "@/types/user-profile";
 
@@ -67,7 +74,7 @@ const gapLevelStyles: Record<GapLevel, string> = {
   none: "text-emerald-700",
 };
 
-export default function CareerGapPage() {
+function CareerGapPage() {
   const [pageState, setPageState] = useState<GapPageState>({
     status: "loading",
   });
@@ -286,6 +293,62 @@ export default function CareerGapPage() {
                   ) {
                     throw new Error("CAREER_GAP_ANALYSIS_WRITE_CONFLICT");
                   }
+
+                  let roadmapSyncError: string | null = null;
+                  const currentRoadmap = loadGrowthRoadmap();
+                  if (
+                    currentRoadmap &&
+                    currentRoadmap.goalId === previousState.goal.goalId
+                  ) {
+                    try {
+                      const resolvedIds = new Set(
+                        calibration.abilityAssessments
+                          .filter((item) => item.assessmentStatus !== "unknown")
+                          .map((item) => item.competencyId),
+                      );
+                      let roadmap: GrowthRoadmap;
+                      if (currentRoadmap.roadmapStatus === "planning") {
+                        roadmap = await growthRoadmapService.generateGrowthRoadmap(
+                          {
+                            ...createGrowthRoadmapInput(
+                              profile,
+                              previousState.goal,
+                              persistedAnalysis,
+                              previousState.targetRoleProfile,
+                              calibration,
+                            ),
+                            completedCapabilities: [
+                              ...loadCompletedCapabilities(),
+                              ...currentRoadmap.completedCapabilities,
+                            ],
+                          },
+                          {
+                            durationChoice: "user",
+                            targetDuration: {
+                              value: currentRoadmap.duration.selectedDays,
+                              unit: "day",
+                            },
+                            roadmapStatus: "planning",
+                          },
+                        );
+                      } else {
+                        roadmap = {
+                          ...currentRoadmap,
+                          verificationItems: currentRoadmap.verificationItems.filter(
+                            (item) => !resolvedIds.has(item.competencyId),
+                          ),
+                        };
+                      }
+                      saveGrowthRoadmap(roadmap);
+                    } catch (roadmapError) {
+                      console.error(
+                        "[CareerGapPage] roadmap synchronization failed",
+                        roadmapError,
+                      );
+                      roadmapSyncError =
+                        "能力验证已更新，但成长路线同步失败，请稍后重试。";
+                    }
+                  }
                   setAnalysisError(null);
                   setPageState({
                     ...previousState,
@@ -293,6 +356,7 @@ export default function CareerGapPage() {
                     calibration,
                     analysis: persistedAnalysis,
                   });
+                  if (roadmapSyncError) setAnalysisError(roadmapSyncError);
                 } catch (error) {
                   console.error(
                     "[CareerGapPage] capability recalculation failed",
@@ -313,6 +377,8 @@ export default function CareerGapPage() {
     </main>
   );
 }
+
+export default withRequireAuth(CareerGapPage);
 
 function Background() {
   return (

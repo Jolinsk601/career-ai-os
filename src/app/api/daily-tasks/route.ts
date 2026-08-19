@@ -1,3 +1,4 @@
+import { requireCurrentUser } from "@/lib/auth";
 import { parseDailyTaskGenerationRequest } from "@/lib/daily-task-contract";
 import { deepSeekDailyTaskService } from "@/services/deepseek-daily-task-service";
 import { mockDailyTaskService } from "@/services/daily-task-service";
@@ -8,6 +9,12 @@ import { resolveAIUsagePrincipal } from "@/services/ai-usage-identity";
 export const runtime = "nodejs";
 
 export async function POST(request: Request): Promise<Response> {
+  try {
+    await requireCurrentUser();
+  } catch {
+    return Response.json({ error: "请先登录。" }, { status: 401 });
+  }
+
   let body: unknown;
   try {
     body = (await request.json()) as unknown;
@@ -33,6 +40,7 @@ export async function POST(request: Request): Promise<Response> {
         { status: 429 },
       );
     }
+    console.error("[DailyTasks] fallback to mock:", error);
     try {
       const result = await mockDailyTaskService.generateDailyTasks(
         input.context,

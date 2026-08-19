@@ -9,6 +9,25 @@ import type { User } from "@/types/user-data";
 
 type AuthMode = "login" | "register";
 
+function getSafeRedirectPath(): string {
+  if (typeof window === "undefined") return "/";
+
+  const requestedPath = new URLSearchParams(window.location.search).get(
+    "redirect",
+  );
+  if (!requestedPath || !requestedPath.startsWith("/") || requestedPath.startsWith("//")) {
+    return "/";
+  }
+
+  try {
+    const target = new URL(requestedPath, window.location.origin);
+    if (target.origin !== window.location.origin) return "/";
+    return `${target.pathname}${target.search}${target.hash}`;
+  } catch {
+    return "/";
+  }
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const { user, isLoading, completeAuthentication } = useUser();
@@ -36,7 +55,7 @@ export default function LoginPage() {
         throw new Error(payload.error ?? "账号操作失败，请重试。");
       }
       await completeAuthentication(payload.user);
-      router.replace("/");
+      router.replace(getSafeRedirectPath());
     } catch (submitError) {
       setError(
         submitError instanceof Error ? submitError.message : "账号操作失败。",

@@ -81,9 +81,10 @@ export function buildAbilityProfile(
     const history = (changesByAbility.get(key) ?? [])
       .toSorted((left, right) => left.updatedAt.localeCompare(right.updatedAt))
       .map(toHistoryEntry);
-    const currentLevel = (gap.currentLevel
+    const gapLevel = gap.currentLevel
       ? competencyLevelToRank(gap.currentLevel)
-      : tag?.level ?? 1) as AbilityLevel;
+      : null;
+    const currentLevel = Math.max(gapLevel ?? 1, tag?.level ?? 1) as AbilityLevel;
     const targetLevel = competencyLevelToRank(
       gap.targetLevel,
     ) as AbilityLevel;

@@ -113,6 +113,8 @@ export interface GrowthRoadmapInput {
   goalId: string;
   targetRole: {
     roleName: string;
+    /** 可选：成长目标的内部稳定 ID，用于按 ID 精确匹配职业胜任力模型。 */
+    templateGoalId?: string;
   };
   targetDuration?: RoadmapTargetDuration;
   abilityAssessment: CompetencyEvaluation[];

@@ -1,5 +1,7 @@
 import type { GrowthRoadmap, GrowthRoadmapStage } from "@/types/growth-roadmap";
+import type { TargetRoleProfile } from "@/types/jd-analysis";
 import type { StageTransition, TaskAgentContext } from "@/types/task-agent";
+import { competencyLevelToRank } from "@/utils/careerCompetency";
 
 export interface StageProgressionDecision {
   canAdvance: boolean;
@@ -56,22 +58,49 @@ export function evaluateStageProgression(
   };
 }
 
-export function hasStageAbilityEvidence(context: TaskAgentContext): boolean {
-  if (context.currentStage.requiredAbilities.length === 0) return false;
-  const abilityByName = new Map(
-    context.userProfile.abilityTags.map((ability) => [
-      ability.name.toLocaleLowerCase(),
-      ability,
+export function hasStageAbilityEvidence(
+  context: TaskAgentContext,
+  targetRoleProfile: TargetRoleProfile | null | undefined,
+): boolean {
+  const stageCompetencyIds = context.currentStage.relatedCompetencies;
+  if (stageCompetencyIds.length === 0 || !targetRoleProfile) return false;
+
+  const requirementById = new Map(
+    targetRoleProfile.analysis.competencies.map((requirement) => [
+      requirement.competencyId,
+      requirement,
     ]),
   );
-  return context.currentStage.requiredAbilities.every((abilityName) => {
-    const ability = abilityByName.get(abilityName.toLocaleLowerCase());
-    return Boolean(
-      ability &&
-      ability.level >= 3 &&
-      ability.evidence.length > 0,
-    );
-  });
+  const abilityById = new Map(
+    context.userProfile.abilityTags.flatMap((ability) =>
+      ability.competencyId
+        ? [[ability.competencyId, ability] as const]
+        : [],
+    ),
+  );
+
+  let matchedRequirementCount = 0;
+  for (const competencyId of stageCompetencyIds) {
+    const requirement = requirementById.get(competencyId);
+    if (!requirement) {
+      console.warn(
+        `[StageProgression] target role is missing competency requirement: ${competencyId}`,
+      );
+      continue;
+    }
+    matchedRequirementCount += 1;
+    const ability = abilityById.get(competencyId);
+    if (
+      !ability ||
+      ability.level < competencyLevelToRank(requirement.requiredLevel)
+    ) {
+      return false;
+    }
+  }
+
+  // A stage with no target-role requirements that can be matched is not
+  // considered complete; unknown IDs must not be silently treated as Lv0.
+  return matchedRequirementCount > 0;
 }
 
 export function advanceGrowthRoadmap(

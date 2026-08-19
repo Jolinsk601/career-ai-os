@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { BackButton } from "@/components/back-button";
 import { CapabilityAssessmentPanel } from "@/components/capability-assessment-panel";
+import { withRequireAuth } from "@/components/require-auth";
 import { isCareerGapAnalysisCurrent } from "@/lib/career-gap-context";
 import {
   loadActiveTargetRoleProfile,
@@ -56,7 +57,7 @@ type RoadmapPageState =
 
 type AdjustmentPanel = "closed" | "frequency-warning" | "editing" | "preview";
 
-export default function GrowthRoadmapPage() {
+function GrowthRoadmapPage() {
   const [pageState, setPageState] = useState<RoadmapPageState>({ status: "loading" });
   const [isUpdating, setIsUpdating] = useState(false);
   const [customDays, setCustomDays] = useState("");
@@ -392,6 +393,8 @@ export default function GrowthRoadmapPage() {
   );
 }
 
+export default withRequireAuth(GrowthRoadmapPage);
+
 function Background() {
   return (
     <div className="pointer-events-none absolute inset-0" aria-hidden="true">
@@ -552,7 +555,23 @@ function RoadmapContent(props: RoadmapContentProps) {
 function LifecycleActions(props: RoadmapContentProps) {
   const { roadmap } = props;
   if (roadmap.roadmapStatus === "planning") {
-    return <button type="button" onClick={props.onStart} className="mt-6 rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white">开始执行路线</button>;
+    return (
+      <div className="mt-6 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          disabled={props.roadmap.verificationItems.length > 0}
+          onClick={props.onStart}
+          className="rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          开始执行路线
+        </button>
+        {props.roadmap.verificationItems.length > 0 ? (
+          <p className="text-xs text-amber-700">
+            还有待验证能力，需先完成验证才能开始执行
+          </p>
+        ) : null}
+      </div>
+    );
   }
   if (roadmap.roadmapStatus === "completed") {
     return <p className="mt-6 text-sm text-slate-500">这条路线已完成并转为只读。设定新的职业目标时，系统会创建独立路线，不会修改本路线版本。</p>;

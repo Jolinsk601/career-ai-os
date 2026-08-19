@@ -106,10 +106,15 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
     (task) => task.status === "completed",
   ).length;
   const displayName = profile.displayName?.trim() || "职引用户";
+  // 展示优先级：任务驱动、实时更新的 profile.abilityTags 优先；
+  // 仅当 profile 暂无数据时，才回退到 Gap 校准阶段的一次性快照。
   const abilityTags = (
-    calibration?.profileId === profile.id && calibration.goalId === goal.goalId
-      ? calibration.currentAbilityTags
-      : profile.abilityTags
+    profile.abilityTags.length > 0
+      ? profile.abilityTags
+      : calibration?.profileId === profile.id &&
+          calibration.goalId === goal.goalId
+        ? calibration.currentAbilityTags
+        : []
   ).slice(0, 6);
   const hasResume =
     resume?.profileId === profile.id && resume.goalId === goal.goalId;

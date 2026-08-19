@@ -1,3 +1,4 @@
+import { requireCurrentUser } from "@/lib/auth";
 import { parseGrowthRoadmapGenerationRequest } from "@/lib/growth-roadmap-contract";
 import { aiGateway } from "@/services/ai-gateway";
 import { resolveAIUsagePrincipal } from "@/services/ai-usage-identity";
@@ -12,6 +13,12 @@ import { getCompetencyDependencyGraph } from "@/utils/careerCompetency";
 export const runtime = "nodejs";
 
 export async function POST(request: Request): Promise<Response> {
+  try {
+    await requireCurrentUser();
+  } catch {
+    return Response.json({ error: "请先登录。" }, { status: 401 });
+  }
+
   let body: unknown;
   try {
     body = (await request.json()) as unknown;
@@ -24,7 +31,11 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const targetRole = parsed.input.targetRole.roleName;
-  const model = resolveRoadmapModel(targetRole);
+  const model = resolveRoadmapModel({
+    roleName: targetRole,
+    templateGoalId: parsed.input.targetRole.templateGoalId,
+    goalId: parsed.input.goalId,
+  });
   if (!model) {
     return Response.json(
       {

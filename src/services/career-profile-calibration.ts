@@ -12,6 +12,13 @@ export class CareerProfileUsageLimitError extends Error {
   }
 }
 
+export class CareerProfileAuthenticationError extends Error {
+  constructor() {
+    super("需要登录才能进行简历分析");
+    this.name = "CareerProfileAuthenticationError";
+  }
+}
+
 function parseCalibration(value: unknown): CareerProfileCalibration {
   if (
     typeof value !== "object" ||
@@ -60,6 +67,9 @@ class HttpCareerProfileCalibrationService
     });
     const payload = (await response.json()) as unknown;
     if (!response.ok) {
+      if (response.status === 401) {
+        throw new CareerProfileAuthenticationError();
+      }
       if (
         response.status === 429 &&
         typeof payload === "object" &&

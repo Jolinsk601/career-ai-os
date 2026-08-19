@@ -30,7 +30,8 @@ function isLearningMode(value: unknown): boolean {
 export function isDailyTask(value: unknown): boolean {
   return (
     isRecord(value) &&
-    value.agentVersion === "v0.2.2-product-sequence" &&
+    (value.agentVersion === "v0.3.0-role-agnostic" ||
+      value.agentVersion === "v0.2.2-product-sequence") &&
     isNonEmptyString(value.taskId) &&
     isNonEmptyString(value.profileId) &&
     isNonEmptyString(value.goalId) &&

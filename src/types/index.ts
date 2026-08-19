@@ -7,6 +7,7 @@ export type {
   AIUsageUserType,
 } from "./ai-usage";
 export type {
+  AbilityEvidenceRecord,
   AbilityCategory,
   AbilityImportance,
   AbilityLevel,

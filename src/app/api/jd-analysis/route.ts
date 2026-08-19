@@ -2,7 +2,7 @@ import { aiGateway } from "@/services/ai-gateway";
 import { resolveAIUsagePrincipal } from "@/services/ai-usage-identity";
 import { AIUsageError } from "@/services/ai-usage-service";
 import { jdAnalysisService } from "@/services/jd-analysis-service";
-import { getCareerCompetencyModel } from "@/utils/careerCompetency";
+import { resolveCareerCompetencyModel } from "@/utils/careerCompetency";
 
 export const runtime = "nodejs";
 
@@ -16,6 +16,8 @@ function parseInput(value: unknown): {
   jdText: string;
   roleName: string;
   companyName?: string;
+  templateGoalId?: string;
+  goalId?: string;
 } | null {
   if (!isRecord(value) || typeof value.jdText !== "string") return null;
   const jdText = value.jdText.trim();
@@ -29,6 +31,14 @@ function parseInput(value: unknown): {
     typeof value.companyName === "string" && value.companyName.trim()
       ? value.companyName.trim()
       : undefined;
+  const templateGoalId =
+    typeof value.templateGoalId === "string" && value.templateGoalId.trim()
+      ? value.templateGoalId.trim()
+      : undefined;
+  const goalId =
+    typeof value.goalId === "string" && value.goalId.trim()
+      ? value.goalId.trim()
+      : undefined;
   if (
     !jdText ||
     jdText.length > 30_000 ||
@@ -37,7 +47,13 @@ function parseInput(value: unknown): {
   ) {
     return null;
   }
-  return { jdText, roleName, ...(companyName ? { companyName } : {}) };
+  return {
+    jdText,
+    roleName,
+    ...(companyName ? { companyName } : {}),
+    ...(templateGoalId ? { templateGoalId } : {}),
+    ...(goalId ? { goalId } : {}),
+  };
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -53,7 +69,11 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ error: "请输入目标岗位JD。" }, { status: 400 });
   }
 
-  const model = getCareerCompetencyModel(input.roleName);
+  const model = resolveCareerCompetencyModel({
+    roleName: input.roleName,
+    templateGoalId: input.templateGoalId,
+    goalId: input.goalId,
+  });
   if (!model) {
     return Response.json(
       { error: `暂未建立“${input.roleName}”的职业胜任力模型。` },

@@ -1,3 +1,4 @@
+import { requireCurrentUser } from "@/lib/auth";
 import { aiGateway } from "@/services/ai-gateway";
 import { resolveAIUsagePrincipal } from "@/services/ai-usage-identity";
 import { AIUsageError } from "@/services/ai-usage-service";
@@ -31,6 +32,12 @@ function parseGaps(value: unknown): AbilityGap[] | null {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  try {
+    await requireCurrentUser();
+  } catch {
+    return Response.json({ error: "请先登录。" }, { status: 401 });
+  }
+
   let body: unknown;
   try {
     body = (await request.json()) as unknown;

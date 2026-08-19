@@ -1,3 +1,4 @@
+import { requireCurrentUser } from "@/lib/auth";
 import { deepSeekCareerCoachService } from "@/services/deepseek-career-coach-service";
 import { mockCareerCoachService } from "@/services/career-coach-service";
 import { aiGateway } from "@/services/ai-gateway";
@@ -39,6 +40,12 @@ function parseRequest(value: unknown): {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  try {
+    await requireCurrentUser();
+  } catch {
+    return Response.json({ error: "请先登录。" }, { status: 401 });
+  }
+
   let body: unknown;
   try {
     body = (await request.json()) as unknown;

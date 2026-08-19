@@ -13,8 +13,8 @@ import type {
 import type { UserProfile } from "@/types/user-profile";
 import type { TargetRoleProfile } from "@/types/jd-analysis";
 import {
-  getCareerCompetencyModel,
   getCompetencyDependencyGraph,
+  resolveCareerCompetencyModel,
 } from "@/utils/careerCompetency";
 
 export interface GrowthRoadmapService {
@@ -24,8 +24,12 @@ export interface GrowthRoadmapService {
   ): Promise<GrowthRoadmap>;
 }
 
-export function resolveRoadmapModel(targetRole: string) {
-  return getCareerCompetencyModel(targetRole);
+export function resolveRoadmapModel(target: {
+  roleName: string;
+  templateGoalId?: string | null;
+  goalId?: string | null;
+}) {
+  return resolveCareerCompetencyModel(target);
 }
 
 /**
@@ -48,7 +52,11 @@ export function createGrowthRoadmapInput(
 
   const targetRole =
     targetRoleProfile?.targetRoleName ?? careerGoal.roleName;
-  const model = resolveRoadmapModel(targetRole);
+  const model = resolveRoadmapModel({
+    roleName: targetRole,
+    templateGoalId: careerGoal.templateGoalId,
+    goalId: careerGoal.goalId,
+  });
   if (!model) {
     throw new Error(
       `暂未建立"${targetRole}"的职业胜任力模型，暂时无法生成成长路线。`,
@@ -66,7 +74,12 @@ export function createGrowthRoadmapInput(
 
   return {
     goalId: careerGoal.goalId,
-    targetRole: { roleName: targetRole },
+    targetRole: {
+      roleName: targetRole,
+      ...(careerGoal.templateGoalId
+        ? { templateGoalId: careerGoal.templateGoalId }
+        : {}),
+    },
     ...(targetDuration ? { targetDuration } : {}),
     abilityAssessment,
     gapAnalysis: careerGapAnalysis.abilityGaps,

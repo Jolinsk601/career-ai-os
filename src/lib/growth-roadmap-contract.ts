@@ -62,6 +62,8 @@ export function parseGrowthRoadmapGenerationRequest(
     typeof input.goalId !== "string" ||
     !isRecord(input.targetRole) ||
     typeof input.targetRole.roleName !== "string" ||
+    (input.targetRole.templateGoalId !== undefined &&
+      typeof input.targetRole.templateGoalId !== "string") ||
     (input.targetDuration !== undefined &&
       !isTargetDuration(input.targetDuration)) ||
     !Array.isArray(input.abilityAssessment) ||

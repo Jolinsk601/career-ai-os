@@ -89,6 +89,7 @@ export default function JDAnalysisPage() {
 
     setPageState({ status: "analyzing" });
     try {
+      const activeCareerGoal = loadSelectedCareerGoal();
       const response = await fetch("/api/jd-analysis", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -96,6 +97,8 @@ export default function JDAnalysisPage() {
           roleName: normalizedRoleName,
           companyName: normalizedCompanyName || undefined,
           jdText: normalizedJD,
+          templateGoalId: activeCareerGoal?.templateGoalId,
+          goalId: activeCareerGoal?.goalId,
         }),
       });
       const payload = (await response.json()) as unknown;
@@ -117,7 +120,7 @@ export default function JDAnalysisPage() {
 
       const analysis = parseAnalysis(payload);
       const userProfile = loadUserProfile();
-      const careerGoal = loadSelectedCareerGoal();
+      const careerGoal = activeCareerGoal ?? loadSelectedCareerGoal();
       const now = new Date().toISOString();
       try {
         saveTargetRoleProfile({

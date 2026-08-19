@@ -1,3 +1,4 @@
+import { requireCurrentUser } from "@/lib/auth";
 import { evaluateCompetencyInDomainBatches } from "@/services/capability-assessment-orchestrator";
 import { buildCareerProfileCalibration } from "@/services/career-profile-calibration-service";
 import { deepSeekCompetencyReasoner } from "@/services/deepseek-competency-reasoner";
@@ -30,6 +31,12 @@ function getCompetencyRole(goal: CareerGoal): string {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  try {
+    await requireCurrentUser();
+  } catch {
+    return Response.json({ error: "请先登录。" }, { status: 401 });
+  }
+
   let formData: FormData;
   try {
     formData = await request.formData();

@@ -886,9 +886,11 @@ export function loadDailyTasks(): DailyTask[] | null {
 
     return [{
       agentVersion:
-        task.agentVersion === "v0.2.2-product-sequence"
-          ? "v0.2.2-product-sequence" as const
-          : "legacy" as const,
+        task.agentVersion === "v0.3.0-role-agnostic"
+          ? "v0.3.0-role-agnostic" as const
+          : task.agentVersion === "v0.2.2-product-sequence"
+            ? "v0.2.2-product-sequence" as const
+            : "legacy" as const,
       taskId: task.taskId,
       profileId: typeof task.profileId === "string" ? task.profileId : "",
       goalId: task.goalId,

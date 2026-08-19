@@ -61,7 +61,8 @@ export interface TaskFeedbackAnalysis {
 
 /** 从成长路线当前阶段拆解出的当日最小可执行任务。 */
 export interface DailyTask {
-  agentVersion: "v0.2.2-product-sequence" | "legacy";
+  /** v0.2.2 is retained only so previously persisted tasks remain readable. */
+  agentVersion: "v0.3.0-role-agnostic" | "v0.2.2-product-sequence" | "legacy";
   taskId: string;
   profileId: string;
   goalId: string;

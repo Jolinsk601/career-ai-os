@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { BackButton } from "@/components/back-button";
+import { withRequireAuth } from "@/components/require-auth";
 import { isCareerGapAnalysisCurrent } from "@/lib/career-gap-context";
 import {
   loadActiveTargetRoleProfile,
@@ -32,6 +33,7 @@ import { createCareerAssetFromTask } from "@/services/career-asset-service";
 import { taskPlannerAgent } from "@/services/daily-task";
 import { recordTaskGrowth } from "@/services/growth-record-service";
 import { acceptCurrentRoadmapStage } from "@/services/growth-roadmap-lifecycle-service";
+import { hasStageAbilityEvidence } from "@/services/stage-progression-service";
 import {
   buildTaskAgentContext,
   getScopedGrowthRecord,
@@ -46,9 +48,11 @@ import type { CareerGoal } from "@/types/career-goal";
 import type {
   DailyTask,
   LearningMode,
+  TaskCompletionStatus,
   TaskFeedback,
   TaskSubmissionArtifact,
 } from "@/types/daily-task";
+import type { AbilityLevel } from "@/types/ability";
 import type { GrowthRoadmap } from "@/types/growth-roadmap";
 import type {
   GrowthRecord,
@@ -82,7 +86,16 @@ type DailyTasksPageState =
   | { status: "error" }
   | ReadyState;
 
-type BusyAction = `feedback:${string}` | `replace:${string}`;
+type BusyAction = "more-tasks" | `feedback:${string}` | `replace:${string}`;
+
+/** 任务提交后的成长反馈展示；字段全部取自已计算出的 TaskFeedbackAnalysis / AbilityProgress，不新增数据来源。 */
+interface FeedbackResultDisplay {
+  taskId: string;
+  status: TaskCompletionStatus;
+  evaluation: string;
+  nextSuggestion: string;
+  abilityChanges: { abilityName: string; from: AbilityLevel; to: AbilityLevel }[];
+}
 
 function createHistoryEntry(
   task: DailyTask,
@@ -116,13 +129,14 @@ function buildContext(state: ReadyState, activeTasks = state.tasks): TaskAgentCo
   });
 }
 
-export default function DailyTasksPage() {
+function DailyTasksPage() {
   const [pageState, setPageState] = useState<DailyTasksPageState>({
     status: "loading",
   });
   const [busyAction, setBusyAction] = useState<BusyAction | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [feedbackResult, setFeedbackResult] = useState<FeedbackResultDisplay | null>(null);
 
   useEffect(() => {
     let isCancelled = false;
@@ -187,7 +201,8 @@ export default function DailyTasksPage() {
               task.profileId === profile.id &&
               task.goalId === goal.goalId &&
               task.stageId === roadmap.currentStage &&
-              task.agentVersion === "v0.2.2-product-sequence" &&
+              (task.agentVersion === "v0.3.0-role-agnostic" ||
+                task.agentVersion === "v0.2.2-product-sequence") &&
               task.status !== "replaced",
           ),
         );
@@ -289,6 +304,33 @@ export default function DailyTasksPage() {
     }
   };
 
+  const getMoreTasks = async () => {
+    if (pageState.status !== "ready" || busyAction) return;
+    setBusyAction("more-tasks");
+    setMessage(null);
+    setErrorMessage(null);
+    try {
+      const result = await taskPlannerAgent.generateDailyTasks(
+        buildContext(pageState),
+        {
+          mode: "more",
+          count: 2,
+          replacingTask: null,
+          replacementReason: null,
+          requestedLearningMode: null,
+        },
+      );
+      const tasks = [...pageState.tasks, ...result.tasks];
+      saveDailyTasks(tasks);
+      setPageState({ ...pageState, tasks });
+      setMessage("已获取更多任务。");
+    } catch {
+      setErrorMessage("获取更多任务失败，请稍后重试。");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const submitFeedback = async (
     taskId: string,
     feedback: TaskFeedback,
@@ -299,6 +341,7 @@ export default function DailyTasksPage() {
     setBusyAction(`feedback:${taskId}`);
     setMessage(null);
     setErrorMessage(null);
+    setFeedbackResult(null);
 
     try {
       const context = buildContext(pageState);
@@ -320,8 +363,17 @@ export default function DailyTasksPage() {
         feedbackAnalysis: analysis,
         completionNote:
           feedback.artifacts
-            .map((artifact) => artifact.content)
-            .filter(Boolean)
+            .map((artifact) => {
+              if (artifact.content) return artifact.content;
+              if (
+                artifact.artifactType === "document" ||
+                artifact.artifactType === "image"
+              ) {
+                return `附件：${artifact.name}`;
+              }
+              return null;
+            })
+            .filter((value): value is string => Boolean(value))
             .join("；") || null,
       };
       const progresses = await abilityGrowthService.evaluateTaskCompletion(
@@ -352,7 +404,7 @@ export default function DailyTasksPage() {
         : pageState.learningPreference;
       const growthRecord = recordTaskGrowth(
         pageState.growthRecord,
-        progresses,
+        completedNow ? progresses : [],
         analysis,
         completedNow,
       );
@@ -362,15 +414,35 @@ export default function DailyTasksPage() {
         analysis,
       );
 
+      const abilityChanges = progresses
+        .filter((progress) => progress.previousLevel !== progress.currentLevel)
+        .map((progress) => ({
+          abilityName: progress.abilityName,
+          from: progress.previousLevel,
+          to: progress.currentLevel,
+        }));
+      setFeedbackResult({
+        taskId,
+        status: analysis.completionAssessment,
+        evaluation: analysis.completionEvaluation,
+        nextSuggestion: analysis.nextTaskSuggestion,
+        abilityChanges,
+      });
+
       const currentStageTasks = tasks.filter(
         (task) => task.stageId === pageState.roadmap.currentStage,
       );
+      const latestContext = buildContext({
+        ...pageState,
+        profile,
+        tasks,
+      });
+      const targetRoleProfile = loadActiveTargetRoleProfile(pageState.goal.goalId);
       const stageAccepted =
         currentStageTasks.length > 0 &&
         currentStageTasks.every((task) => task.status === "completed") &&
-        currentStageTasks.some(
-          (task) => task.feedbackAnalysis?.stageReady === true,
-        );
+        (latestContext.currentStage.relatedCompetencies.length === 0 ||
+          hasStageAbilityEvidence(latestContext, targetRoleProfile));
       const roadmap = stageAccepted
         ? acceptCurrentRoadmapStage(
             pageState.roadmap,
@@ -454,14 +526,18 @@ export default function DailyTasksPage() {
             busyAction={busyAction}
             message={message}
             errorMessage={errorMessage}
+            feedbackResult={feedbackResult}
             onFeedback={submitFeedback}
             onReplace={replaceTask}
+            onGetMoreTasks={getMoreTasks}
           />
         )}
       </div>
     </main>
   );
 }
+
+export default withRequireAuth(DailyTasksPage);
 
 function CenteredMessage({
   title,
@@ -493,15 +569,19 @@ function DailyTasksContent({
   busyAction,
   message,
   errorMessage,
+  feedbackResult,
   onFeedback,
   onReplace,
+  onGetMoreTasks,
 }: {
   state: ReadyState;
   busyAction: BusyAction | null;
   message: string | null;
   errorMessage: string | null;
+  feedbackResult: FeedbackResultDisplay | null;
   onFeedback: (taskId: string, feedback: TaskFeedback) => Promise<boolean>;
   onReplace: (taskId: string) => void;
+  onGetMoreTasks: () => Promise<void>;
 }) {
   const context = buildContext(state);
   const currentStage = context.currentStage;
@@ -531,6 +611,45 @@ function DailyTasksContent({
 
       {message ? <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm text-emerald-800" role="status">{message}</div> : null}
       {errorMessage ? <div className="mt-5 rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-700" role="alert">{errorMessage}</div> : null}
+      {feedbackResult ? (
+        <div
+          className="mt-5 rounded-2xl border border-blue-200 bg-blue-50/70 px-5 py-4 text-sm text-blue-950"
+          role="status"
+        >
+          <p className="font-semibold">
+            {feedbackResult.status === "completed"
+              ? "任务完成 ✅"
+              : feedbackResult.status === "partial"
+                ? "任务部分完成"
+                : "任务未完成"}
+          </p>
+          {feedbackResult.status === "completed" ? (
+            <p className="mt-2 leading-6">AI评价：{feedbackResult.evaluation}</p>
+          ) : (
+            <>
+              <p className="mt-2 leading-6">不足：{feedbackResult.evaluation}</p>
+              {feedbackResult.nextSuggestion ? (
+                <p className="mt-1 leading-6">建议继续完善：{feedbackResult.nextSuggestion}</p>
+              ) : null}
+            </>
+          )}
+          {feedbackResult.abilityChanges.length > 0 ? (
+            <div className="mt-2">
+              <p className="font-semibold">能力变化：</p>
+              <ul className="mt-1 space-y-0.5">
+                {feedbackResult.abilityChanges.map((change) => (
+                  <li key={change.abilityName}>
+                    {change.abilityName} Lv{change.from} → Lv{change.to}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <Link href="/ability-growth" className="mt-3 inline-block font-semibold text-blue-700 underline">
+            查看能力成长 →
+          </Link>
+        </div>
+      ) : null}
 
       <section className="mt-8" aria-labelledby="today-tasks-title">
         <div className="flex items-end justify-between gap-4">
@@ -552,6 +671,16 @@ function DailyTasksContent({
               onReplace={onReplace}
             />
           ))}
+        </div>
+        <div className="mt-6 flex justify-center">
+          <button
+            type="button"
+            onClick={() => void onGetMoreTasks()}
+            disabled={busyAction !== null}
+            className="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 shadow-sm disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {busyAction === "more-tasks" ? "获取中…" : "获取更多任务"}
+          </button>
         </div>
       </section>
     </div>

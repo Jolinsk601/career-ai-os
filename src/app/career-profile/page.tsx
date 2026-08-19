@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { BackButton } from "@/components/back-button";
+import { withRequireAuth } from "@/components/require-auth";
 import {
   loadCareerProfileCalibration,
   loadCareerGapAnalysis,
@@ -26,6 +27,7 @@ import {
 } from "@/lib/career-session-storage";
 import { careerOsSyncService } from "@/services/career-os-sync-service";
 import {
+  CareerProfileAuthenticationError,
   CareerProfileUsageLimitError,
   careerProfileCalibrationService,
 } from "@/services/career-profile-calibration";
@@ -42,6 +44,7 @@ type CareerProfilePageState =
   | { status: "missing-profile" }
   | { status: "missing-goal" }
   | { status: "missing-resume" }
+  | { status: "auth-required" }
   | { status: "error" }
   | {
       status: "usage-limit";
@@ -61,7 +64,7 @@ function AbilityLevelBadge({ level }: { level: AbilityLevel }) {
   );
 }
 
-export default function CareerProfilePage() {
+function CareerProfilePage() {
   const router = useRouter();
   const [pageState, setPageState] = useState<CareerProfilePageState>({
     status: "loading",
@@ -167,7 +170,9 @@ export default function CareerProfilePage() {
       } catch (error) {
         if (!isCancelled) {
           setPageState(
-            error instanceof CareerProfileUsageLimitError
+            error instanceof CareerProfileAuthenticationError
+              ? { status: "auth-required" }
+              : error instanceof CareerProfileUsageLimitError
               ? { status: "usage-limit", code: error.code }
               : { status: "error" },
           );
@@ -226,6 +231,13 @@ export default function CareerProfilePage() {
             href="/"
             action="返回 Career OS"
           />
+        ) : pageState.status === "auth-required" ? (
+          <CenteredMessage
+            title="需要登录才能进行简历分析"
+            description="请登录后再试。"
+            href="/login"
+            action="去登录"
+          />
         ) : pageState.status === "usage-limit" ? (
           <CenteredMessage
             title={
@@ -247,6 +259,8 @@ export default function CareerProfilePage() {
     </main>
   );
 }
+
+export default withRequireAuth(CareerProfilePage);
 
 const resumeAnalysisStages = [
   "正在读取简历文件...",

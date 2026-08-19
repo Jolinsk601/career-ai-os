@@ -1,3 +1,4 @@
+import { requireCurrentUser } from "@/lib/auth";
 import { parseTaskFeedbackAnalysisRequest } from "@/lib/task-feedback-contract";
 import { deepSeekTaskFeedbackService } from "@/services/deepseek-task-feedback-service";
 import { mockTaskFeedbackService } from "@/services/task-feedback-service";
@@ -8,6 +9,12 @@ import { resolveAIUsagePrincipal } from "@/services/ai-usage-identity";
 export const runtime = "nodejs";
 
 export async function POST(request: Request): Promise<Response> {
+  try {
+    await requireCurrentUser();
+  } catch {
+    return Response.json({ error: "请先登录。" }, { status: 401 });
+  }
+
   let body: unknown;
   try {
     body = (await request.json()) as unknown;

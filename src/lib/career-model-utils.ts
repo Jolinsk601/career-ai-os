@@ -10,7 +10,7 @@ export function clampScore(value: number): number {
 }
 
 export function toAbilityLevel(value: number): AbilityLevel {
-  return Math.min(5, Math.max(1, Math.round(value))) as AbilityLevel;
+  return Math.min(4, Math.max(1, Math.round(value))) as AbilityLevel;
 }
 
 export function getExperienceLevel(years: number | undefined): ExperienceLevel {

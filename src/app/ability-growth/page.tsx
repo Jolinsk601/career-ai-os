@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useSyncExternalStore } from "react";
 
 import { BackButton } from "@/components/back-button";
+import { withRequireAuth } from "@/components/require-auth";
 import { isCareerGapAnalysisCurrent } from "@/lib/career-gap-context";
 import {
   loadActiveTargetRoleProfile,
@@ -27,7 +28,7 @@ function subscribeToCareerSession(): () => void {
   return () => undefined;
 }
 
-export default function AbilityGrowthPage() {
+function AbilityGrowthPage() {
   const sessionSnapshot = useSyncExternalStore(
     subscribeToCareerSession,
     getCareerWorkspaceSnapshot,
@@ -92,6 +93,8 @@ export default function AbilityGrowthPage() {
     </main>
   );
 }
+
+export default withRequireAuth(AbilityGrowthPage);
 
 function Background() {
   return (

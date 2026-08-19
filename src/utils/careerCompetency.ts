@@ -160,9 +160,43 @@ for (const model of careerModels) {
   }
 }
 
+const modelById = new Map<string, CareerModel>();
+
+for (const model of careerModels) {
+  modelById.set(model.modelId, model);
+}
+
 /** 按岗位名称或明确别名读取模型；不会进行模糊关键词匹配。 */
 export function getCareerCompetencyModel(role: string): CareerModel | null {
   return modelByRole.get(normalizeRole(role)) ?? null;
+}
+
+/** 按 Career Model 的 modelId 精确读取模型；不做名称或别名匹配。 */
+export function getCareerCompetencyModelById(modelId: string): CareerModel | null {
+  return modelById.get(modelId) ?? null;
+}
+
+/**
+ * 解析目标岗位对应的职业胜任力模型。
+ * 背景：onboarding 展示给用户的岗位名称（如“AI产品负责人”）与已注册胜任力模型的
+ * role/roleAliases（如“AI产品经理”）是两套独立维护的数据源，字面不保证一致。
+ * 优先用目标关联的稳定内部 ID（templateGoalId，其次 goalId）按 modelId 精确匹配，
+ * 找不到再退回原有的岗位名称匹配，兼容用户手动输入/自定义的岗位名场景。
+ */
+export function resolveCareerCompetencyModel(target: {
+  roleName: string;
+  templateGoalId?: string | null;
+  goalId?: string | null;
+}): CareerModel | null {
+  if (target.templateGoalId) {
+    const byTemplate = getCareerCompetencyModelById(target.templateGoalId);
+    if (byTemplate) return byTemplate;
+  }
+  if (target.goalId) {
+    const byGoal = getCareerCompetencyModelById(target.goalId);
+    if (byGoal) return byGoal;
+  }
+  return getCareerCompetencyModel(target.roleName);
 }
 
 /** 当前已注册、有完整能力模型的岗位名称列表。 */
