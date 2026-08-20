@@ -81,6 +81,14 @@ export interface CareerGoalNarrativeBundle {
 export interface CareerGoalAnalysis {
   analysisId: string;
   profileId: string;
+  /**
+   * 标记这份分析是由当前这版 DeepSeek 叙述生成流程产出的。
+   * 老账号在这次LLM改造之前就已经生成、缓存/同步过的 CareerGoalAnalysis 不会有这个
+   * 字段（值为 undefined），据此可以和"新生成的LLM版本"区分开——缓存命中判断时
+   * 会要求这个值必须等于当前版本号，不然会被当成"尚未真正用LLM生成过"，重新触发一次
+   * 生成，而不是把老的模板内容当成有效缓存一直展示下去。
+   */
+  narrativeVersion: string;
   careerState: CareerState;
   targetInsight: TargetInsight;
   financialPathAnalysis: FinancialPathAnalysis;

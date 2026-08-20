@@ -73,6 +73,14 @@ const FINANCIAL_PATH_CAVEAT =
 const CAREER_GOAL_ANALYSIS_DISCLAIMER =
   "本报告基于你提供的信息、当前市场环境及职业发展规律进行分析。Career OS 可以帮助你理解职业方向、分析能力差距、制定成长路径、提供能力提升建议，但职业发展受到市场环境、岗位机会、个人投入等多因素影响，本系统无法保证你一定获得推荐岗位方向的 Offer，最终结果取决于你的持续学习、实践积累以及实际求职过程。";
 
+/**
+ * 当前 DeepSeek 叙述生成流程的版本号。每次生成的 CareerGoalAnalysis 都会带上这个值；
+ * /career-analysis 页面判断"是否可以直接读缓存"时会要求这个值跟当前版本一致，不一致
+ * （包括老账号完全没有这个字段的情况）就视为无效缓存，重新触发一次真正的LLM生成。
+ * 以后如果叙述生成的prompt/结构有不兼容的大改动，把这个值改掉即可让所有旧缓存失效。
+ */
+export const CAREER_GOAL_ANALYSIS_NARRATIVE_VERSION = "v1";
+
 // ============================================================================
 // 确定性分类：时间节奏与风险等级。两条路径：
 // 1) 已存在成长路线 → 直接复用 GrowthRoadmap.durationAssessment，narrative 是
@@ -460,6 +468,7 @@ export class DeterministicCareerGoalAnalysisService
         `${userProfile.id}:${userProfile.updatedAt}`,
       ),
       profileId: userProfile.id,
+      narrativeVersion: CAREER_GOAL_ANALYSIS_NARRATIVE_VERSION,
       careerState: userProfile.careerState,
       targetInsight,
       financialPathAnalysis,

@@ -11,6 +11,7 @@ import {
   saveSelectedCareerGoal,
 } from "@/lib/career-session-storage";
 import { careerGoalRecommendationService } from "@/services/career-goal-recommendation";
+import { resolveCareerCompetencyModel } from "@/utils/careerCompetency";
 import type { CareerGoal } from "@/types/career-goal";
 import type { CareerState } from "@/types/career-state";
 import type { UserProfile } from "@/types/user-profile";
@@ -90,6 +91,10 @@ export default function CareerGoalsPage() {
   const [customRoleName, setCustomRoleName] = useState("");
   const [customGoalError, setCustomGoalError] = useState<string | null>(null);
   const [isCreatingCustomGoal, setIsCreatingCustomGoal] = useState(false);
+  // 目前只有"AI产品经理"配了完整的职业胜任力模型，选中其他方向后续做JD分析/Gap分析
+  // 会直接报错。选中时先用同一套 resolveCareerCompetencyModel 判断一下，没有模型就弹窗
+  // 提示，而不是让用户走到后面才发现卡住。
+  const [pendingUnsupportedGoal, setPendingUnsupportedGoal] = useState<CareerGoal | null>(null);
 
   useEffect(() => {
     let isCancelled = false;
@@ -143,6 +148,30 @@ export default function CareerGoalsPage() {
     router.push("/");
   };
 
+  const hasCompetencyModel = (goal: CareerGoal): boolean =>
+    Boolean(
+      resolveCareerCompetencyModel({
+        roleName: goal.roleName,
+        templateGoalId: goal.templateGoalId,
+        goalId: goal.goalId,
+      }),
+    );
+
+  const handleSelectGoal = (goal: CareerGoal) => {
+    if (!hasCompetencyModel(goal)) {
+      setPendingUnsupportedGoal(goal);
+      return;
+    }
+    selectGoal(goal);
+  };
+
+  const confirmPendingUnsupportedGoal = () => {
+    if (!pendingUnsupportedGoal) return;
+    const goal = pendingUnsupportedGoal;
+    setPendingUnsupportedGoal(null);
+    selectGoal(goal);
+  };
+
   const submitCustomGoal = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!profile || !customRoleName.trim()) {
@@ -167,8 +196,14 @@ export default function CareerGoalsPage() {
               profile,
               customRoleName,
             );
+      setIsCreatingCustomGoal(false);
+      if (!hasCompetencyModel(goal)) {
+        setPendingUnsupportedGoal(goal);
+        return;
+      }
       saveSelectedCareerGoal(goal);
       router.push("/");
+      return;
     } catch (error) {
       setCustomGoalError(
         error instanceof Error ? error.message : "目标保存失败，请重试。",
@@ -345,7 +380,7 @@ export default function CareerGoalsPage() {
                       </p>
                       <button
                         type="button"
-                        onClick={() => selectGoal(goal)}
+                        onClick={() => handleSelectGoal(goal)}
                         className="inline-flex h-11 shrink-0 items-center justify-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white transition hover:bg-slate-800"
                       >
                         {copy.selectionLabel}
@@ -408,6 +443,40 @@ export default function CareerGoalsPage() {
           </div>
         ) : null}
       </div>
+
+      {pendingUnsupportedGoal ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 px-5 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unsupported-goal-title"
+        >
+          <div className="w-full max-w-sm rounded-[1.75rem] border border-white bg-white p-6 text-center shadow-2xl">
+            <h2 id="unsupported-goal-title" className="text-lg font-semibold tracking-tight">
+              当前暂未开放此岗位模型，敬请期待～
+            </h2>
+            <p className="mt-3 text-sm leading-6 text-slate-500">
+              「{pendingUnsupportedGoal.roleName}」还没有配置完整的能力评估模型，选择后能力Gap分析、成长路线等环节暂时无法使用。
+            </p>
+            <div className="mt-6 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={confirmPendingUnsupportedGoal}
+                className="inline-flex h-11 items-center justify-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white transition hover:bg-slate-800"
+              >
+                我知道了，仍然选择
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingUnsupportedGoal(null)}
+                className="inline-flex h-11 items-center justify-center rounded-xl border border-slate-200 px-5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50"
+              >
+                换一个方向
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }

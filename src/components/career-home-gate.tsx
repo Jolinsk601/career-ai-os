@@ -50,7 +50,7 @@ function getServerSessionSnapshot(): string {
 }
 
 export function CareerHomeGate({ children }: CareerHomeGateProps) {
-  const { isLoading } = useUser();
+  const { isLoading, mode } = useUser();
   const sessionSnapshot = useSyncExternalStore(
     subscribeToSessionStorage,
     getCareerWorkspaceSnapshot,
@@ -119,6 +119,10 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
   const hasResume =
     resume?.profileId === profile.id && resume.goalId === goal.goalId;
   const activeTargetRoleProfile = loadActiveTargetRoleProfile(goal.goalId);
+  // 能力Gap分析（/career-gap）目前要求登录才能查看；游客在完成JD分析、拿到
+  // activeTargetRoleProfile 之后点这个入口会被直接跳去登录页。为了不让游客
+  // 误以为功能坏了，这种情况下把入口在视觉上置灰，并提示需要登录。
+  const gapRequiresLogin = mode === "guest" && Boolean(activeTargetRoleProfile);
   const gapAnalysis = loadCareerGapAnalysis();
   const hasCurrentGapAnalysis = Boolean(
     gapAnalysis &&
@@ -143,12 +147,15 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
   const quickNavigation = [
     {
       title: "能力Gap分析",
-      description: activeTargetRoleProfile
-        ? "查看目标岗位能力差距"
-        : "上传目标岗位 JD 后开始分析",
+      description: gapRequiresLogin
+        ? "登录后可用"
+        : activeTargetRoleProfile
+          ? "查看目标岗位能力差距"
+          : "上传目标岗位 JD 后开始分析",
       href: activeTargetRoleProfile ? "/career-gap" : "/jd-analysis",
       index: "01",
       tone: "blue" as const,
+      locked: gapRequiresLogin,
     },
     {
       title: "成长路线",
@@ -260,29 +267,44 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
           <div className="mt-4 grid gap-4 lg:grid-cols-3">
             <Link
               href={activeTargetRoleProfile ? "/career-gap" : "/jd-analysis"}
-              className="group rounded-[1.75rem] border border-blue-100 bg-blue-50/75 p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg"
+              className={
+                gapRequiresLogin
+                  ? "group rounded-[1.75rem] border border-slate-200 bg-slate-50/80 p-5 shadow-sm opacity-70 transition hover:-translate-y-0.5 hover:shadow-md"
+                  : "group rounded-[1.75rem] border border-blue-100 bg-blue-50/75 p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg"
+              }
             >
               <div className="flex h-full flex-col justify-between gap-5">
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <p className="text-xs font-semibold text-blue-600">能力Gap分析</p>
-                    <h2 className="mt-2 text-xl font-semibold">
-                      {activeTargetRoleProfile
-                        ? "已完成目标岗位能力评估"
-                        : "等待目标岗位能力信息"}
+                    <div className="flex items-center gap-2">
+                      <p className={gapRequiresLogin ? "text-xs font-semibold text-slate-500" : "text-xs font-semibold text-blue-600"}>能力Gap分析</p>
+                      {gapRequiresLogin ? (
+                        <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-500">需登录</span>
+                      ) : null}
+                    </div>
+                    <h2 className={gapRequiresLogin ? "mt-2 text-xl font-semibold text-slate-500" : "mt-2 text-xl font-semibold"}>
+                      {gapRequiresLogin
+                        ? "登录后查看能力评估"
+                        : activeTargetRoleProfile
+                          ? "已完成目标岗位能力评估"
+                          : "等待目标岗位能力信息"}
                     </h2>
                     <p className="mt-2 text-sm leading-6 text-slate-500">
-                      {activeTargetRoleProfile
-                        ? "查看当前能力与目标岗位要求之间的差距。"
-                        : "上传目标岗位JD后，系统将分析你的能力差距。"}
+                      {gapRequiresLogin
+                        ? "已生成目标岗位画像，登录后即可查看能力差距分析。"
+                        : activeTargetRoleProfile
+                          ? "查看当前能力与目标岗位要求之间的差距。"
+                          : "上传目标岗位JD后，系统将分析你的能力差距。"}
                     </p>
                   </div>
-                  <span className="text-blue-500 transition-transform group-hover:translate-x-0.5">→</span>
+                  <span className={gapRequiresLogin ? "text-slate-400 transition-transform group-hover:translate-x-0.5" : "text-blue-500 transition-transform group-hover:translate-x-0.5"}>→</span>
                 </div>
-                <p className="text-xs font-semibold text-blue-700">
-                  {activeTargetRoleProfile
-                    ? "查看距离目标岗位还缺哪些能力 →"
-                    : "上传目标岗位 JD →"}
+                <p className={gapRequiresLogin ? "text-xs font-semibold text-slate-500" : "text-xs font-semibold text-blue-700"}>
+                  {gapRequiresLogin
+                    ? "登录后查看能力差距 →"
+                    : activeTargetRoleProfile
+                      ? "查看距离目标岗位还缺哪些能力 →"
+                      : "上传目标岗位 JD →"}
                 </p>
               </div>
             </Link>
@@ -367,12 +389,14 @@ function QuickNavigationCard({
   href,
   index,
   tone,
+  locked,
 }: {
   title: string;
   description: string;
   href: string;
   index: string;
   tone: "blue" | "emerald" | "amber" | "violet" | "dark";
+  locked?: boolean;
 }) {
   const styles = {
     blue: "border-blue-100 bg-blue-50/75 text-blue-700",
@@ -382,15 +406,22 @@ function QuickNavigationCard({
     dark: "border-slate-900 bg-slate-950 text-cyan-300",
   };
   const isDark = tone === "dark";
+  // 游客态下有些入口（如未登录时的能力Gap分析）点进去会被强制跳转登录页；
+  // 用置灰样式 + "需登录" 标签提前告知，而不是让用户点进去才发现被拦下。
+  const lockedStyles = "border-slate-200 bg-slate-50/80 text-slate-400 opacity-70";
 
   return (
-    <Link href={href} className={`group rounded-2xl border p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${styles[tone]}`}>
+    <Link href={href} className={`group rounded-2xl border p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${locked ? lockedStyles : styles[tone]}`}>
       <div className="flex items-center justify-between">
-        <span className={`text-[10px] font-semibold ${isDark ? "text-cyan-300" : ""}`}>{index}</span>
-        <span className={isDark ? "text-white" : "text-slate-400"}>→</span>
+        <span className={`text-[10px] font-semibold ${locked ? "text-slate-400" : isDark ? "text-cyan-300" : ""}`}>{index}</span>
+        {locked ? (
+          <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[9px] font-semibold text-slate-500">需登录</span>
+        ) : (
+          <span className={isDark ? "text-white" : "text-slate-400"}>→</span>
+        )}
       </div>
-      <h3 className={`mt-3 text-sm font-semibold ${isDark ? "text-white" : "text-slate-950"}`}>{title}</h3>
-      <p className={`mt-1 text-xs leading-5 ${isDark ? "text-white/55" : "text-slate-500"}`}>{description}</p>
+      <h3 className={`mt-3 text-sm font-semibold ${locked ? "text-slate-500" : isDark ? "text-white" : "text-slate-950"}`}>{title}</h3>
+      <p className={`mt-1 text-xs leading-5 ${locked ? "text-slate-400" : isDark ? "text-white/55" : "text-slate-500"}`}>{description}</p>
     </Link>
   );
 }

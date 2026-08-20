@@ -14,6 +14,7 @@ import {
 import { careerGoalAnalysisService } from "@/services/career-goal-analysis";
 import {
   buildTimelineRiskWarnings,
+  CAREER_GOAL_ANALYSIS_NARRATIVE_VERSION,
   resolveTimelineRiskFromRoadmap,
 } from "@/services/career-goal-analysis-service";
 import type { CareerGoalAnalysis } from "@/types/career-goal-analysis";
@@ -61,11 +62,19 @@ export default function CareerAnalysisPage() {
       try {
         // 报告首次生成（或用户主动点“重新生成报告”）时才会调用一次 LLM；已缓存的报告
         // 直接复用，不会重复触发生成。
+        // narrativeVersion 必须匹配当前版本——老账号在这次LLM改造之前就生成、同步过的
+        // 缓存没有这个字段（或版本不同），会被当成无效缓存，重新走一次真正的LLM生成，
+        // 而不是把老的模板内容当成"已经生成过"一直展示下去。
         const bypassCache = forceRegenerateRef.current;
         forceRegenerateRef.current = false;
         const existing = loadCareerGoalAnalysis();
         const isCacheHit =
-          !bypassCache && Boolean(existing && existing.profileId === savedProfile.id);
+          !bypassCache &&
+          Boolean(
+            existing &&
+              existing.profileId === savedProfile.id &&
+              existing.narrativeVersion === CAREER_GOAL_ANALYSIS_NARRATIVE_VERSION,
+          );
         const base = isCacheHit
           ? existing!
           : await careerGoalAnalysisService.analyzeCareerGoal(savedProfile);
