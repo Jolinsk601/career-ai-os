@@ -607,6 +607,12 @@ function DailyTasksContent({
           <p className="text-[11px] font-semibold text-blue-600">当前阶段目标</p>
           <p className="mt-1 text-sm leading-6 text-blue-950">{currentStage.objective}</p>
         </div>
+        <Link
+          href="/knowledge-qa"
+          className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-blue-700 transition hover:text-blue-900"
+        >
+          做任务时遇到不懂的 AI 概念？问问学习教练 →
+        </Link>
       </section>
 
       {message ? <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm text-emerald-800" role="status">{message}</div> : null}
