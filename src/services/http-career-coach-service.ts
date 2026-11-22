@@ -1,6 +1,9 @@
 import type {
   CareerCoachAction,
+  CareerCoachAnswerType,
   CareerCoachContext,
+  CareerCoachKnowledgeCoverage,
+  CareerCoachKnowledgeSource,
   CareerCoachMessage,
   CareerCoachReply,
   CareerCoachScenario,
@@ -24,31 +27,45 @@ const actionHrefs = new Set<CareerCoachAction["href"]>([
   "/career-assets",
 ]);
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function parseReply(value: unknown): CareerCoachReply {
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    !("content" in value) ||
-    typeof value.content !== "string"
-  ) {
+  if (!isRecord(value) || typeof value.content !== "string") {
     throw new Error("职业教练响应无效。");
   }
-  const record = value as Record<string, unknown>;
   const scenario =
-    typeof record.scenario === "string" &&
-    scenarios.has(record.scenario as CareerCoachScenario)
-      ? record.scenario as CareerCoachScenario
+    typeof value.scenario === "string" &&
+    scenarios.has(value.scenario as CareerCoachScenario)
+      ? value.scenario as CareerCoachScenario
       : "general";
-  const suggestedActions = Array.isArray(record.suggestedActions)
-    ? record.suggestedActions.filter(
+  const suggestedActions = Array.isArray(value.suggestedActions)
+    ? value.suggestedActions.filter(
         (item): item is CareerCoachAction =>
-          typeof item === "object" &&
-          item !== null &&
-          "label" in item &&
+          isRecord(item) &&
           typeof item.label === "string" &&
-          "href" in item &&
           typeof item.href === "string" &&
           actionHrefs.has(item.href as CareerCoachAction["href"]),
+      )
+    : [];
+  const answerType: CareerCoachAnswerType | undefined =
+    value.answerType === "career" || value.answerType === "knowledge" || value.answerType === "mixed"
+      ? value.answerType
+      : undefined;
+  const knowledgeCoverage: CareerCoachKnowledgeCoverage | undefined =
+    value.knowledgeCoverage === "full" ||
+    value.knowledgeCoverage === "partial" ||
+    value.knowledgeCoverage === "none"
+      ? value.knowledgeCoverage
+      : undefined;
+  const knowledgeSources = Array.isArray(value.knowledgeSources)
+    ? value.knowledgeSources.filter(
+        (item): item is CareerCoachKnowledgeSource =>
+          isRecord(item) &&
+          typeof item.id === "string" &&
+          typeof item.title === "string" &&
+          typeof item.score === "number",
       )
     : [];
 
@@ -56,7 +73,10 @@ function parseReply(value: unknown): CareerCoachReply {
     content: value.content,
     scenario,
     suggestedActions,
-    source: record.source === "deepseek" ? "deepseek" : "mock",
+    source: value.source === "deepseek" ? "deepseek" : "mock",
+    answerType,
+    knowledgeCoverage,
+    knowledgeSources,
   };
 }
 

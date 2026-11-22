@@ -7,6 +7,10 @@ import { BackButton } from "@/components/back-button";
 import { withRequireAuth } from "@/components/require-auth";
 import { isCareerGapAnalysisCurrent } from "@/lib/career-gap-context";
 import {
+  evaluateCareerCoachReadiness,
+  type CareerCoachReadiness,
+} from "@/lib/career-coach/readiness";
+import {
   getCareerWorkspaceSnapshot,
   loadCareerAssets,
   loadCareerCoachConversation,
@@ -33,10 +37,11 @@ import type {
 } from "@/types/career-coach";
 
 const quickPrompts = [
-  "我适合转 AI 产品经理吗？",
   "我现在应该先学什么？",
   "当前任务太难怎么办？",
   "为什么需要优先补这个能力？",
+  "RAG 和 Fine-tuning 有什么区别？",
+  "我现在该先学 RAG 吗？",
 ] as const;
 
 function subscribeToCareerSession(): () => void {
@@ -56,6 +61,9 @@ function createMessage(
     source: extras.source ?? null,
     suggestedActions: extras.suggestedActions ?? [],
     createdAt: new Date().toISOString(),
+    answerType: extras.answerType,
+    knowledgeCoverage: extras.knowledgeCoverage,
+    knowledgeSources: extras.knowledgeSources ?? [],
   };
 }
 
@@ -63,7 +71,7 @@ function createWelcomeMessage(context: CareerCoachContext): CareerCoachMessage {
   const coreGap = context.gapAnalysis.priorityOrder[0] ?? "当前核心能力";
   return createMessage(
     "assistant",
-    `我已经读取你的职业成长上下文。你当前的目标是“${context.targetRole.roleName}”，处于“${context.currentStage.stageName}”阶段，优先 Gap 是“${coreGap}”。你可以问我职业目标、成长路线、任务难度或能力差距。`,
+    `我已经读取你的职业成长上下文。你当前的目标是“${context.targetRole.roleName}”，处于“${context.currentStage.stageName}”阶段，优先 Gap 是“${coreGap}”。你可以问我职业目标、成长路线、任务难度或能力差距，也可以问 AI 产品经理相关的概念和技术问题——知识类问题我会基于 Career OS 的知识库回答，并标出参考了哪些知识卡。`,
   );
 }
 
@@ -73,7 +81,10 @@ function CareerCoachPage() {
     getCareerWorkspaceSnapshot,
     () => "",
   );
-  const coachContext = useMemo(() => {
+  const coachState = useMemo((): {
+    readiness: CareerCoachReadiness;
+    context: CareerCoachContext | null;
+  } | null => {
     if (!snapshot) return null;
 
     const profile = loadUserProfile();
@@ -84,25 +95,25 @@ function CareerCoachPage() {
       ? loadActiveTargetRoleProfile(goal.goalId)
       : null;
     const calibration = loadCareerProfileCalibration();
-    if (
-      !profile ||
-      !goal ||
-      !gap ||
-      !roadmap ||
-      goal.profileId !== profile.id ||
-      !isCareerGapAnalysisCurrent(
-        gap,
-        goal.goalId,
-        targetRoleProfile,
-        calibration,
-      ) ||
-      roadmap.goalId !== goal.goalId
-    ) {
-      return null;
+
+    // 按顺序检查前置环节：职业画像 → 目标岗位 → JD 分析 → 能力差距分析 → 成长路线
+    const readiness = evaluateCareerCoachReadiness({
+      hasProfile: Boolean(profile),
+      hasGoal: Boolean(profile && goal && goal.profileId === profile.id),
+      hasTargetRoleProfile: Boolean(targetRoleProfile),
+      hasCurrentGapAnalysis: Boolean(
+        goal &&
+          gap &&
+          isCareerGapAnalysisCurrent(gap, goal.goalId, targetRoleProfile, calibration),
+      ),
+      hasRoadmap: Boolean(goal && roadmap && roadmap.goalId === goal.goalId),
+    });
+    if (!readiness.ready || !profile || !goal || !gap || !roadmap) {
+      return { readiness, context: null };
     }
 
     try {
-      return buildCareerCoachContext({
+      const context = buildCareerCoachContext({
         userProfile: profile,
         targetRole: goal,
         gapAnalysis: gap,
@@ -120,8 +131,9 @@ function CareerCoachPage() {
         ),
         careerAssets: loadCareerAssets(),
       });
+      return { readiness, context };
     } catch {
-      return null;
+      return { readiness, context: null };
     }
   }, [snapshot]);
 
@@ -136,17 +148,19 @@ function CareerCoachPage() {
       <div className="relative mx-auto w-full max-w-6xl px-5 py-6 sm:px-8 lg:px-10">
         <header><BackButton /></header>
 
-        {!snapshot ? (
+        {!coachState ? (
           <StatusCard title="正在读取职业成长上下文…" />
-        ) : !coachContext ? (
+        ) : !coachState.readiness.ready ? (
+          <ReadinessCard readiness={coachState.readiness} />
+        ) : !coachState.context ? (
           <StatusCard
-            title="尚未形成完整 Career Context"
-            description="请先完成目标确认、Gap 分析和成长路线。"
-            href="/onboarding"
-            action="开始职业探索"
+            title="职业成长数据暂时对不上"
+            description="你的目标、能力差距和成长路线之间的数据不一致，可能是最近修改过目标或路线。请回到成长路线页面确认后再来。"
+            href="/growth-roadmap"
+            action="查看成长路线"
           />
         ) : (
-          <CareerCoachWorkspace key={`${coachContext.profileId}:${coachContext.goalId}`} context={coachContext} />
+          <CareerCoachWorkspace key={`${coachState.context.profileId}:${coachState.context.goalId}`} context={coachState.context} />
         )}
       </div>
     </main>
@@ -154,6 +168,63 @@ function CareerCoachPage() {
 }
 
 export default withRequireAuth(CareerCoachPage);
+
+function ReadinessCard({ readiness }: { readiness: CareerCoachReadiness }) {
+  const next = readiness.firstMissing;
+  const doneCount = readiness.steps.filter((step) => step.done).length;
+  if (!next) return null;
+
+  return (
+    <section className="flex min-h-[70vh] items-center justify-center" aria-live="polite">
+      <div className="w-full max-w-xl rounded-[2rem] border border-white bg-white/80 p-8 shadow-xl shadow-slate-200/60 backdrop-blur-xl">
+        <p className="text-xs font-semibold tracking-[0.18em] text-violet-600">CAREER COACH AGENT</p>
+        <h1 className="mt-3 text-2xl font-semibold">还差 {readiness.steps.length - doneCount} 步，就能和职业教练对话</h1>
+        <p className="mt-3 text-sm leading-7 text-slate-500">
+          职业教练需要先了解你的画像、目标岗位、能力差距和成长路线，才能给出真正适合你的建议。下一步请先完成「{next.label}」。
+        </p>
+
+        <ol className="mt-6 grid gap-2.5">
+          {readiness.steps.map((step, index) => {
+            const isNext = step.key === next.key;
+            return (
+              <li
+                key={step.key}
+                className={`flex items-start gap-3 rounded-2xl px-4 py-3 ${isNext ? "border border-violet-200 bg-violet-50/70" : "bg-slate-50"}`}
+              >
+                <span
+                  className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${step.done ? "bg-emerald-500 text-white" : isNext ? "bg-violet-600 text-white" : "bg-slate-200 text-slate-500"}`}
+                  aria-hidden="true"
+                >
+                  {step.done ? "✓" : index + 1}
+                </span>
+                <div className="min-w-0">
+                  <p className={`text-sm font-semibold ${step.done ? "text-slate-500" : "text-slate-900"}`}>
+                    {step.label}
+                    <span className="ml-2 text-xs font-normal text-slate-400">
+                      {step.done ? "已完成" : isNext ? "下一步" : "待完成"}
+                    </span>
+                  </p>
+                  {!step.done ? (
+                    <p className="mt-1 text-xs leading-5 text-slate-500">
+                      页面：「{step.pageName}」 · {step.hint}
+                    </p>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+
+        <Link
+          href={next.href}
+          className="mt-6 inline-flex h-11 items-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white"
+        >
+          去完成「{next.label}」 →
+        </Link>
+      </div>
+    </section>
+  );
+}
 
 function StatusCard({
   title,
@@ -219,6 +290,9 @@ function CareerCoachWorkspace({ context }: { context: CareerCoachContext }) {
         scenario: reply.scenario,
         source: reply.source,
         suggestedActions: reply.suggestedActions,
+        answerType: reply.answerType,
+        knowledgeCoverage: reply.knowledgeCoverage,
+        knowledgeSources: reply.knowledgeSources,
       });
       const completedMessages = [...nextMessages, assistantMessage];
       setMessages(completedMessages);
@@ -237,7 +311,7 @@ function CareerCoachWorkspace({ context }: { context: CareerCoachContext }) {
         <div className="mt-3 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <h1 className="text-3xl font-semibold tracking-[-0.035em] sm:text-4xl">我的职业教练</h1>
-            <p className="mt-3 text-sm leading-6 text-slate-500">基于你的真实成长状态提供持续建议，不替你自动做职业决策。</p>
+            <p className="mt-3 text-sm leading-6 text-slate-500">基于你的真实成长状态提供持续建议，也能结合知识库讲解 AI 产品知识；不替你自动做职业决策。</p>
           </div>
           <p className="rounded-xl bg-slate-950 px-4 py-2 text-xs font-medium text-white">目标周期 {context.targetDuration.days} 天</p>
         </div>
@@ -258,7 +332,7 @@ function CareerCoachWorkspace({ context }: { context: CareerCoachContext }) {
           <div className="flex items-center justify-between gap-4">
             <div>
               <h2 id="coach-dialog-title" className="font-semibold">职业成长对话</h2>
-              <p className="mt-1 text-xs text-slate-400">支持目标、路线、任务和能力咨询</p>
+              <p className="mt-1 text-xs text-slate-400">支持目标、路线、任务和能力咨询，也可以问 AI 产品知识</p>
             </div>
             <span className="flex items-center gap-2 text-xs text-emerald-600"><span className="size-2 rounded-full bg-emerald-500" />上下文已同步</span>
           </div>
@@ -306,7 +380,7 @@ function CareerCoachWorkspace({ context }: { context: CareerCoachContext }) {
                 onChange={(event) => setInput(event.target.value)}
                 rows={2}
                 maxLength={500}
-                placeholder="问问你的职业目标、成长路线、任务或能力差距…"
+                placeholder="问问你的职业目标、成长路线、任务、能力差距，或某个 AI 概念…"
                 className="block w-full resize-none rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm leading-6 outline-none transition placeholder:text-slate-400 focus:border-violet-400 focus:ring-4 focus:ring-violet-100"
               />
             </label>
@@ -337,11 +411,31 @@ function ContextMetric({ label, value }: { label: string; value: string }) {
 
 function ChatMessage({ message }: { message: CareerCoachMessage }) {
   const isAssistant = message.role === "assistant";
+  const isKnowledgeAnswer =
+    isAssistant && (message.answerType === "knowledge" || message.answerType === "mixed");
+  const knowledgeSources = message.knowledgeSources ?? [];
 
   return (
     <article className={`flex ${isAssistant ? "justify-start" : "justify-end"}`}>
       <div className={`max-w-[88%] rounded-2xl px-4 py-3 sm:max-w-[76%] ${isAssistant ? "rounded-tl-md bg-slate-100 text-slate-700" : "rounded-tr-md bg-slate-950 text-white"}`}>
         <p className="whitespace-pre-wrap text-sm leading-7">{message.content}</p>
+        {isKnowledgeAnswer && message.knowledgeCoverage !== "none" ? (
+          <div className="mt-3 rounded-xl bg-white/80 px-3 py-2.5">
+            <p className="text-[11px] font-semibold text-slate-400">参考的知识卡</p>
+            {knowledgeSources.length > 0 ? (
+              <ul className="mt-1.5 grid gap-1">
+                {knowledgeSources.map((source) => (
+                  <li key={source.id} className="flex flex-wrap items-baseline gap-x-2 text-xs text-slate-600">
+                    <span className="font-semibold text-slate-800">{source.title}</span>
+                    <span className="text-slate-400">相关度 {source.score.toFixed(2)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1 text-xs text-amber-700">这次回答没有标注出可核对的知识卡来源，请谨慎参考。</p>
+            )}
+          </div>
+        ) : null}
         {isAssistant && message.suggestedActions.length > 0 ? (
           <div className="mt-3 flex flex-wrap gap-2">
             {message.suggestedActions.map((action) => (

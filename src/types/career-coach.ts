@@ -40,11 +40,28 @@ export interface CareerCoachAction {
   href: "/career-goals" | "/growth-roadmap" | "/daily-tasks" | "/ability-growth" | "/career-assets";
 }
 
+/** 这条问题属于：职业规划类 / AI 知识类 / 两者都有 */
+export type CareerCoachAnswerType = "career" | "knowledge" | "mixed";
+
+/** 知识库对知识类问题的覆盖程度 */
+export type CareerCoachKnowledgeCoverage = "full" | "partial" | "none";
+
+/** 回答引用的知识卡（只包含本次确实检索到、并且模型声明用到的） */
+export interface CareerCoachKnowledgeSource {
+  id: string;
+  title: string;
+  /** 检索相似度，0-1 */
+  score: number;
+}
+
 export interface CareerCoachReply {
   content: string;
   scenario: CareerCoachScenario;
   suggestedActions: CareerCoachAction[];
   source: TaskGenerationSource;
+  answerType?: CareerCoachAnswerType;
+  knowledgeCoverage?: CareerCoachKnowledgeCoverage;
+  knowledgeSources?: CareerCoachKnowledgeSource[];
 }
 
 export interface CareerCoachMessage {
@@ -55,6 +72,9 @@ export interface CareerCoachMessage {
   source: TaskGenerationSource | null;
   suggestedActions: CareerCoachAction[];
   createdAt: string;
+  answerType?: CareerCoachAnswerType;
+  knowledgeCoverage?: CareerCoachKnowledgeCoverage;
+  knowledgeSources?: CareerCoachKnowledgeSource[];
 }
 
 export interface CareerCoachConversation {

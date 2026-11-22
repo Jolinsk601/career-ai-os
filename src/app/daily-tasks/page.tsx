@@ -608,10 +608,10 @@ function DailyTasksContent({
           <p className="mt-1 text-sm leading-6 text-blue-950">{currentStage.objective}</p>
         </div>
         <Link
-          href="/knowledge-qa"
+          href="/career-coach"
           className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-blue-700 transition hover:text-blue-900"
         >
-          做任务时遇到不懂的 AI 概念？问问学习教练 →
+          做任务时遇到不懂的地方？问问职业教练 →
         </Link>
       </section>
 

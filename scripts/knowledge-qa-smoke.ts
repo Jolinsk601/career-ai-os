@@ -1,7 +1,7 @@
 /**
  * 知识问答冒烟测试：真实检索（百炼）+ 真实生成（DeepSeek），不经过网页和登录。
  * 说明：这里直接用 deepSeekProvider，没有走 AI Gateway（Gateway 依赖 Next.js 运行时和用户库），
- * 所以不会写入 AI 用量记录；线上接口 /api/knowledge-qa 会走 Gateway。
+ * 所以不会写入 AI 用量记录。（知识问答已合并进职业教练 /api/career-coach，这个脚本只单独测试知识库检索 + 生成。）
  *
  * 用法（项目根目录）：
  *   set -a; source .env.local; set +a; npx --yes tsx scripts/knowledge-qa-smoke.ts "问题1" "问题2"
