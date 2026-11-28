@@ -297,11 +297,11 @@ function ProviderCard({
       };
       setKeyInput("");
       setShowKeyInput(false);
+      onSettingsChange(await readSettings());
       setNotice({
         tone: "success",
-        text: `已保存，之后只显示后 4 位${saved.keyLast4 ? `（****${saved.keyLast4}）` : ""}。正在重新读取设置…`,
+        text: `已保存，页面只显示后 4 位${saved.keyLast4 ? `（****${saved.keyLast4}）` : ""}。`,
       });
-      onSettingsChange(await readSettings());
     } catch (error) {
       setNotice({ tone: "error", text: formatError(error) });
     } finally {
