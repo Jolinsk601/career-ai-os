@@ -104,15 +104,15 @@ type BusyAction = "more-tasks" | `feedback:${string}` | `replace:${string}`;
 
 /** 服务端提交时同样限制为 3 份产出；前端提前拦截。 */
 const MAX_SUBMISSION_FILES = 3;
-/** 文本上限仍是占位值，等产品拍板 3000 后前后端同值调整。 */
-const TEXT_SUBMISSION_MAX_LENGTH = 500;
+/** 与共享常量保持一致（PM 拍板 30–3000 字）。 */
+const TEXT_SUBMISSION_MIN_LENGTH = TASK_ATTACHMENT_LIMITS.textMinChars;
+const TEXT_SUBMISSION_MAX_LENGTH = TASK_ATTACHMENT_LIMITS.textMaxChars;
 const SUBMISSION_ACCEPT_EXTENSIONS = [
   ".png",
   ".jpg",
   ".jpeg",
   ".webp",
   ".bmp",
-  ".doc",
   ".docx",
   ".txt",
   ".md",
@@ -833,8 +833,15 @@ function TaskCard({
   const isSubmitting = busyAction === `feedback:${task.taskId}`;
   const isReplacing = busyAction === `replace:${task.taskId}`;
   const isUploading = uploadProgress !== null;
+  const trimmedTextLength = submissionText.trim().length;
+  const hasTextInput = trimmedTextLength > 0;
+  const textTooShort =
+    hasTextInput &&
+    trimmedTextLength < TEXT_SUBMISSION_MIN_LENGTH &&
+    submissionLink.trim().length === 0 &&
+    submissionFiles.length === 0;
   const canSubmitEvidence =
-    submissionText.trim().length > 0 ||
+    (hasTextInput && !textTooShort) ||
     submissionLink.trim().length > 0 ||
     submissionFiles.length > 0;
 
@@ -1029,10 +1036,10 @@ function TaskCard({
                           图片 PNG / JPG / WEBP / BMP 单个 ≤
                           {formatLimitMb(TASK_ATTACHMENT_LIMITS.maxImageBytes)}；Word
                           DOC / DOCX 单个 ≤
-                          {formatLimitMb(TASK_ATTACHMENT_LIMITS.maxDocumentBytes)}；TXT
+                          {formatLimitMb(TASK_ATTACHMENT_LIMITS.maxDocumentBytes)}（仅 .docx）；TXT
                           / MD 单个 ≤
                           {formatLimitMb(TASK_ATTACHMENT_LIMITS.maxTextBytes)}；一次最多{" "}
-                          {MAX_SUBMISSION_FILES} 个附件。图片和 Word 会解析出文字参与评审。
+                          {MAX_SUBMISSION_FILES} 个附件。图片只做 OCR，Word 只收 .docx，解析出的文字参与评审。
                         </p>
                         {submissionFiles.length > 0 ? (
                           <ul className="mt-3 space-y-2">
@@ -1077,7 +1084,15 @@ function TaskCard({
                       </div>
                     </div>
 
-                    <div className="mt-6 flex justify-end">
+                    <div className="mt-1 min-h-5 text-right">
+                      {textTooShort ? (
+                        <p className="text-[11px] font-medium text-amber-600" role="status">
+                          文字至少 {TEXT_SUBMISSION_MIN_LENGTH} 字；也可以改为上传附件或提交链接。
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <div className="mt-3 flex justify-end">
                       <button type="button" disabled={!canSubmitEvidence || busyAction !== null || isUploading} onClick={() => void submitTaskEvidence()} className="inline-flex h-11 min-w-24 items-center justify-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white disabled:opacity-35">
                         {isUploading
                           ? `上传附件 ${(uploadProgress?.done ?? 0) + 1}/${uploadProgress?.total ?? submissionFiles.length}…`
@@ -1102,8 +1117,11 @@ function TextField({ label, value, onChange, placeholder }: { label: string; val
   return (
     <label className="text-xs font-medium text-slate-600">
       {label}
-      <textarea value={value} onChange={(event) => onChange(event.target.value)} rows={3} maxLength={TEXT_SUBMISSION_MAX_LENGTH} placeholder={placeholder} className="mt-1.5 w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm leading-6 text-slate-700 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
-      <span className="mt-1 block text-right text-[11px] text-slate-400">{value.length} / {TEXT_SUBMISSION_MAX_LENGTH}</span>
+      <textarea value={value} onChange={(event) => onChange(event.target.value)} rows={4} maxLength={TEXT_SUBMISSION_MAX_LENGTH} placeholder={placeholder} className="mt-1.5 w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm leading-6 text-slate-700 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
+      <span className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
+        <span>{TEXT_SUBMISSION_MIN_LENGTH}–{TEXT_SUBMISSION_MAX_LENGTH} 字</span>
+        <span className={value.length > 0 && value.trim().length < TEXT_SUBMISSION_MIN_LENGTH ? "text-amber-600" : ""}>{value.trim().length} 字</span>
+      </span>
     </label>
   );
 }
