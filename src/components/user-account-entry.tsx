@@ -32,6 +32,10 @@ export function UserAccountEntry() {
         {user.email.split("@")[0]} / 我的 Career OS
       </Link>
       <span className="text-slate-300">·</span>
+      <Link href="/settings/ai-models" className="px-2 text-slate-500 hover:text-slate-800">
+        模型设置
+      </Link>
+      <span className="text-slate-300">·</span>
       <button
         type="button"
         onClick={() => void logout()}
