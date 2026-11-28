@@ -19,13 +19,15 @@ test("Word 文档在 10MB 内允许上传", () => {
   assert.equal(result.kind, "document");
 });
 
-test("旧版 .doc 也按 Word 处理", () => {
+test("旧版 .doc 明确不支持（用户已拍板只收 .docx）", () => {
   const result = validateTaskAttachment({
     fileName: "产出.doc",
     mimeType: "application/msword",
     size: 1024,
   });
-  assert.equal(result.kind, "document");
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "UNSUPPORTED_TYPE");
+  assert.match(result.message ?? "", /docx/);
 });
 
 test("超过 10MB 的 Word 被拒绝并给出可执行提示", () => {

@@ -5,13 +5,18 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type {
   AIProvider,
   GenerateJsonRequest,
+  GenerateJsonResult,
+  MeteredAIProvider,
 } from "@/providers/ai-provider";
 import { AIProviderResponseError } from "@/providers/ai-provider";
-import { deepSeekProvider } from "@/providers/deepseek-provider";
+import { createProviderAdapter } from "@/providers/http-llm-providers";
+import { aiModelSettingsService } from "@/services/ai-model-settings-service";
 import {
+  AIUsageError,
   aiUsageService,
   type AIUsageReservation,
 } from "@/services/ai-usage-service";
+import { rateLimitService } from "@/services/rate-limit-service";
 import type {
   AIUsageFeature,
   AIUsagePrincipal,
@@ -19,7 +24,8 @@ import type {
 } from "@/types/ai-usage";
 
 interface AIGatewayContext {
-  reservation: AIUsageReservation;
+  adapter: MeteredAIProvider;
+  reservation: AIUsageReservation | null;
   usage: AIUsageTokenCount;
 }
 
@@ -47,21 +53,29 @@ function accumulateUsage(
   };
 }
 
-class AIGatewayProvider implements AIProvider {
+class AIGatewayProvider implements MeteredAIProvider {
   async generateJson(request: GenerateJsonRequest): Promise<unknown> {
+    return (await this.generateJsonWithUsage(request)).data;
+  }
+
+  async generateJsonWithUsage(
+    request: GenerateJsonRequest,
+  ): Promise<GenerateJsonResult> {
     const context = gatewayStorage.getStore();
     if (!context) {
       throw new Error("AI_GATEWAY_CONTEXT_REQUIRED");
     }
 
-    aiUsageService.assertTokenBudget(
-      context.reservation,
-      estimateRequestTokens(request) + (context.usage.totalTokens ?? 0),
-    );
+    if (context.reservation) {
+      aiUsageService.assertTokenBudget(
+        context.reservation,
+        estimateRequestTokens(request) + (context.usage.totalTokens ?? 0),
+      );
+    }
     try {
-      const result = await deepSeekProvider.generateJsonWithUsage(request);
+      const result = await context.adapter.generateJsonWithUsage(request);
       accumulateUsage(context, result.usage);
-      return result.data;
+      return result;
     } catch (error) {
       if (error instanceof AIProviderResponseError) {
         accumulateUsage(context, error.usage);
@@ -74,31 +88,54 @@ class AIGatewayProvider implements AIProvider {
 export const aiGatewayProvider: AIProvider = new AIGatewayProvider();
 
 export class AIGateway {
+  /**
+   * 统一入口：解析用户选择的供应商与 Key → 按 Key 来源判定额度 → 执行 → 记账。
+   *
+   * - 平台 Key：走每日次数/Token 额度（aiUsageService）。
+   * - 用户自填 Key：不占平台额度，只做小时级防滥用限速（rateLimitService）。
+   */
   async execute<T>(
     principal: AIUsagePrincipal,
     feature: AIUsageFeature,
     operation: () => Promise<T>,
   ): Promise<T> {
-    const reservation = aiUsageService.beginUsage(principal, feature);
+    const runtime = aiModelSettingsService.resolveRuntime(principal);
+    const resolvedPrincipal: AIUsagePrincipal = {
+      ...principal,
+      keySource: runtime.keySource,
+    };
+
+    let reservation: AIUsageReservation | null = null;
+    if (runtime.keySource === "user") {
+      const gate = rateLimitService.checkUserKeyAiCall(resolvedPrincipal.id);
+      if (!gate.allowed) {
+        throw new AIUsageError("DAILY_LIMIT_REACHED", gate.message);
+      }
+      rateLimitService.recordUserKeyAiCall(resolvedPrincipal.id);
+    } else {
+      reservation = aiUsageService.beginUsage(resolvedPrincipal, feature);
+    }
+
     const context: AIGatewayContext = {
+      adapter: createProviderAdapter(runtime.provider, {
+        apiKey: runtime.apiKey,
+        model: runtime.model,
+        baseUrl: process.env.CAREER_OS_LLM_BASE_URL_OVERRIDE || null,
+      }),
       reservation,
       usage: { inputTokens: null, outputTokens: null, totalTokens: null },
     };
 
     try {
       const result = await gatewayStorage.run(context, operation);
-      aiUsageService.recordUsage(
-        reservation.recordId,
-        "succeeded",
-        context.usage,
-      );
+      if (reservation) {
+        aiUsageService.recordUsage(reservation.recordId, "succeeded", context.usage);
+      }
       return result;
     } catch (error) {
-      aiUsageService.recordUsage(
-        reservation.recordId,
-        "failed",
-        context.usage,
-      );
+      if (reservation) {
+        aiUsageService.recordUsage(reservation.recordId, "failed", context.usage);
+      }
       throw error;
     }
   }

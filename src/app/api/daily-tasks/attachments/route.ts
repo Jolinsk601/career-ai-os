@@ -1,12 +1,21 @@
-import { userDataRepository } from "@/data/sqlite-user-data-repository";
 import { requireCurrentUser } from "@/lib/auth";
+import { checkFileSignature } from "@/lib/file-signature";
+import {
+  exceedsImageLimits,
+  readImageDimensions,
+} from "@/lib/image-dimensions";
 import {
   TASK_ATTACHMENT_LIMITS,
   toArtifactType,
   validateTaskAttachment,
 } from "@/lib/task-attachment";
+import { startOfDayInChina } from "@/lib/time-window";
 import { extractTaskAttachmentText } from "@/services/task-attachment-extractor";
-import { storeTaskAttachment } from "@/services/task-attachment-store";
+import {
+  deleteStoredAttachmentQuietly,
+  storeTaskAttachment,
+} from "@/services/task-attachment-store";
+import { userDataRepository as repository } from "@/data/sqlite-user-data-repository";
 
 export const runtime = "nodejs";
 /** OCR 与 Word 解析都在这里同步完成，给足执行时间。 */
@@ -21,6 +30,21 @@ export async function POST(request: Request): Promise<Response> {
     user = await requireCurrentUser();
   } catch {
     return Response.json({ error: "请先登录。" }, { status: 401 });
+  }
+
+  // 每日配额：先查再解析，避免用户为超额的上传等到 OCR 跑完才被拒。
+  const usage = repository.summarizeTaskAttachmentsSince(
+    user.id,
+    startOfDayInChina(),
+  );
+  if (usage.count >= TASK_ATTACHMENT_LIMITS.dailyMaxFiles) {
+    return Response.json(
+      {
+        error: `今天最多上传 ${TASK_ATTACHMENT_LIMITS.dailyMaxFiles} 个附件，请明天再试。`,
+        code: "ATTACHMENT_DAILY_COUNT_EXCEEDED",
+      },
+      { status: 429 },
+    );
   }
 
   let formData: FormData;
@@ -43,6 +67,18 @@ export async function POST(request: Request): Promise<Response> {
       { status: 413 },
     );
   }
+  if (
+    usage.bytes + file.size >
+    TASK_ATTACHMENT_LIMITS.dailyMaxBytes
+  ) {
+    return Response.json(
+      {
+        error: "今天的附件总量已达到上限（100MB），请明天再试或删除旧附件。",
+        code: "ATTACHMENT_DAILY_BYTES_EXCEEDED",
+      },
+      { status: 429 },
+    );
+  }
 
   const validation = validateTaskAttachment({
     fileName: file.name,
@@ -57,6 +93,44 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
+
+  // 扩展名与 MIME 都能伪造，落盘前必须核对真实文件头。
+  const signature = checkFileSignature(validation.kind, file.name, buffer);
+  if (!signature.ok) {
+    return Response.json(
+      { error: signature.reason, code: "FILE_SIGNATURE_MISMATCH" },
+      { status: 415 },
+    );
+  }
+
+  if (validation.kind === "image") {
+    const dimensions = readImageDimensions(buffer);
+    if (dimensions.status === "invalid") {
+      return Response.json(
+        { error: dimensions.reason, code: "IMAGE_INVALID" },
+        { status: 415 },
+      );
+    }
+    if (dimensions.status === "unsupported") {
+      return Response.json(
+        {
+          error: "无法读取图片尺寸，请换一张图片或导出为 PNG 后再上传。",
+          code: "IMAGE_DIMENSIONS_UNREADABLE",
+        },
+        { status: 415 },
+      );
+    }
+    if (exceedsImageLimits(dimensions.dimensions)) {
+      return Response.json(
+        {
+          error: "图片分辨率过大，请压缩到 8000 像素以内再上传。",
+          code: "IMAGE_TOO_LARGE_PIXELS",
+        },
+        { status: 415 },
+      );
+    }
+  }
+
   const extraction = await extractTaskAttachmentText({
     fileName: file.name,
     mimeType: file.type,
@@ -72,7 +146,17 @@ export async function POST(request: Request): Promise<Response> {
     extractedText: extraction.text,
     parseStatus: extraction.parseStatus,
   });
-  userDataRepository.insertTaskAttachment(stored.record);
+  try {
+    repository.insertTaskAttachment(stored.record);
+  } catch (error) {
+    // 入库失败要删掉刚写的文件，否则每次失败都留一份孤儿文件。
+    deleteStoredAttachmentQuietly(stored.record.storagePath);
+    console.error("[TaskAttachment] 附件入库失败", error);
+    return Response.json(
+      { error: "附件保存失败，请重试。" },
+      { status: 500 },
+    );
+  }
 
   return Response.json(
     {

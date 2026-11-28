@@ -19,6 +19,36 @@ export type WorkspaceSaveResult =
   | { status: "saved"; revision: number }
   | { status: "conflict"; revision: number };
 
+/** 限流事件：attempt/failure/success，按 bucket+subject 聚合。 */
+export type RateLimitOutcome = "attempt" | "failure" | "success";
+
+export interface RateLimitEventRecord {
+  id: string;
+  bucket: string;
+  subject: string;
+  outcome: RateLimitOutcome;
+  weight: number;
+  createdAt: string;
+}
+
+/** 用户对某个模型供应商保存的 Key（只存密文与后 4 位）。 */
+export interface ProviderKeySummary {
+  providerId: string;
+  keyLast4: string;
+  updatedAt: string;
+}
+
+export interface StoredProviderKey {
+  encryptedKey: string;
+  keyLast4: string;
+}
+
+/** 用户选择的供应商与模型（账号级，V1 不做逐任务切换）。 */
+export interface AiModelSelection {
+  providerId: string;
+  model: string;
+}
+
 /** 任务产出附件的服务端元数据；文件本体存在磁盘/对象存储。 */
 export interface TaskAttachmentRecord {
   id: string;
@@ -54,6 +84,39 @@ export interface UserDataRepository {
     userId: string,
     attachmentId: string,
   ): TaskAttachmentRecord | null;
+  /** 统计某个时间点之后的附件数量与总大小，用于每日配额。 */
+  summarizeTaskAttachmentsSince(
+    userId: string,
+    sinceIso: string,
+  ): { count: number; bytes: number };
+  listProviderKeys(userId: string): ProviderKeySummary[];
+  getProviderKey(userId: string, providerId: string): StoredProviderKey | null;
+  upsertProviderKey(input: {
+    userId: string;
+    providerId: string;
+    encryptedKey: string;
+    keyLast4: string;
+  }): void;
+  deleteProviderKey(userId: string, providerId: string): void;
+  loadAiSettings(userId: string): AiModelSelection | null;
+  saveAiSettings(userId: string, providerId: string, model: string): void;
+  recordRateLimitEvent(event: RateLimitEventRecord): void;
+  countRateLimitEvents(
+    bucket: string,
+    subject: string,
+    sinceIso: string,
+    outcome?: RateLimitOutcome | null,
+  ): number;
+  /** 返回最近连续失败次数（遇到第一个非 failure 即停止）。 */
+  countConsecutiveRateLimitFailures(
+    bucket: string,
+    subject: string,
+    sinceIso: string,
+    maxScan?: number,
+  ): number;
+  getRateLimitBlock(key: string, nowIso: string): string | null;
+  setRateLimitBlock(key: string, blockedUntilIso: string, nowIso: string): void;
+  clearRateLimitEvents(bucket: string, subject: string): void;
   listUserMemories(userId: string): UserMemory[];
   countAIUsageRecords(
     userId: string,
