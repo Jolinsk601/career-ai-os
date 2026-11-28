@@ -1,6 +1,14 @@
 import type { CareerGoal } from "@/types/career-goal";
 import type { CareerWorkspaceSnapshot } from "@/types/user-data";
-import { resolveCareerCompetencyModel } from "@/utils/careerCompetency";
+import {
+  getCareerCompetencyModel,
+  resolveCareerCompetencyModel,
+} from "@/utils/careerCompetency";
+
+/** 岗位名称归一化：去空格、统一大小写，避免“AI 产品经理 / AI产品经理”被判成两个岗位。 */
+export function normalizeRoleName(roleName: string): string {
+  return roleName.trim().toLocaleLowerCase().replace(/[\s_-]+/g, "");
+}
 
 export type CareerGoalGuardResult =
   | { ok: true }
@@ -12,8 +20,13 @@ export type CareerGoalGuardResult =
  */
 export function hasCompetencyModel(
   goal: Pick<CareerGoal, "roleName" | "goalId"> &
-    Partial<Pick<CareerGoal, "templateGoalId">>,
+    Partial<Pick<CareerGoal, "templateGoalId" | "source">>,
 ): boolean {
+  // 自定义目标只能按岗位名称精确匹配模型。否则传一个无关岗位名 + templateGoalId
+  // 就能复用 AI 产品经理模型，绕过“不支持岗位不能建正式目标”。
+  if (goal.source === "custom") {
+    return Boolean(getCareerCompetencyModel(goal.roleName));
+  }
   return Boolean(
     resolveCareerCompetencyModel({
       roleName: goal.roleName,
@@ -40,7 +53,13 @@ export function validateCareerGoalTransition(
   if (hasCompetencyModel(goal)) return { ok: true };
 
   const previousGoal = previous?.selectedCareerGoal;
-  if (previousGoal && previousGoal.goalId === goal.goalId) {
+  if (
+    previousGoal &&
+    previousGoal.goalId === goal.goalId &&
+    normalizeRoleName(previousGoal.roleName) === normalizeRoleName(goal.roleName) &&
+    (previousGoal.templateGoalId ?? null) === (goal.templateGoalId ?? null)
+  ) {
+    // 只有“同一个历史目标原样保存”才放行；改岗位名或换模板都按新目标校验。
     return { ok: true };
   }
 

@@ -52,10 +52,17 @@ test("有胜任力模型的岗位可以成为正式目标", () => {
   });
 });
 
-test("自定义目标通过 templateGoalId 绑定模型时允许", () => {
-  const custom = goal("AI 产品经理（高级）", {
+test("自定义目标带 templateGoalId 也不能借用别的岗位模型（P0 绕过）", () => {
+  const custom = goal("增长运营", {
     templateGoalId: "ai-product-manager",
   });
+  const result = validateCareerGoalTransition(null, workspace(custom));
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.code, "UNSUPPORTED_CAREER_GOAL");
+});
+
+test("自定义目标按归一化岗位名匹配模型：多空格也能通过", () => {
+  const custom = goal("AI 产品经理", { templateGoalId: "ai-product-manager" });
   assert.equal(validateCareerGoalTransition(null, workspace(custom)).ok, true);
 });
 
@@ -69,10 +76,31 @@ test("没有模型的新岗位不能成为正式目标（API 端也必须拦）"
   }
 });
 
-test("历史快照里已存在的不支持岗位允许继续保存其它进度", () => {
+test("历史快照里已存在的不支持岗位允许原样继续保存其它进度", () => {
   const legacy = goal("高级产品经理");
   const result = validateCareerGoalTransition(workspace(legacy), workspace(legacy));
   assert.equal(result.ok, true);
+});
+
+test("历史豁免不能改名逃逸：同 goalId 换岗位名要拒绝（P0）", () => {
+  const legacy = goal("高级产品经理");
+  const renamed = goal("高级产品经理", {
+    roleName: "数据分析师",
+  });
+  assert.equal(renamed?.goalId, legacy?.goalId);
+  const result = validateCareerGoalTransition(
+    workspace(legacy),
+    workspace(renamed),
+  );
+  assert.equal(result.ok, false);
+});
+
+test("历史豁免不能换模板逃逸：同 goalId 换 templateGoalId 要拒绝", () => {
+  const legacy = goal("高级产品经理");
+  const retemplated = goal("高级产品经理", {
+    templateGoalId: "ai-product-manager",
+  });
+  assert.equal(validateCareerGoalTransition(workspace(legacy), workspace(retemplated)).ok, false);
 });
 
 test("把历史不支持岗位换成另一个不支持岗位时拒绝", () => {
