@@ -11,6 +11,7 @@ import {
   loadUserProfile,
   saveCareerGoalAnalysis,
 } from "@/lib/career-session-storage";
+import { formatRoleNameForDisplay } from "@/lib/supported-career-goal";
 import { careerGoalAnalysisService } from "@/services/career-goal-analysis";
 import {
   buildTimelineRiskWarnings,
@@ -283,7 +284,7 @@ export default function CareerAnalysisPage() {
                 {analysis.recommendedCareerPaths.map((path) => (
                   <div key={path.goalId} className="rounded-2xl border border-slate-100 bg-white p-4">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-sm font-semibold text-slate-900">{path.roleName}</p>
+                      <p className="text-sm font-semibold text-slate-900">{formatRoleNameForDisplay(path.roleName)}</p>
                       <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
                         {Math.round(path.matchScore * 100)}%
                       </span>

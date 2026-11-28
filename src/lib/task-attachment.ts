@@ -9,6 +9,9 @@
  */
 export const TASK_ATTACHMENT_LIMITS = {
   maxImageBytes: 5 * 1024 * 1024,
+  /** 任务文字答案的字数范围（PM 拍板 30–3000 字）。 */
+  textMinChars: 30,
+  textMaxChars: 3_000,
   maxDocumentBytes: 10 * 1024 * 1024,
   maxTextBytes: 1 * 1024 * 1024,
   maxExtractedChars: 20_000,
@@ -30,7 +33,7 @@ export interface TaskAttachmentValidation {
 }
 
 const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp", ".bmp"];
-const WORD_EXTENSIONS = [".doc", ".docx"];
+const WORD_EXTENSIONS = [".docx"];
 const TEXT_EXTENSIONS = [".txt", ".md"];
 
 function extensionOf(fileName: string): string {
@@ -44,7 +47,7 @@ function formatMb(bytes: number): string {
 
 /**
  * 校验一个待上传的任务产出。
- * Word 只接受 .doc/.docx（.doc 走 word-extractor，.docx 走 mammoth）；
+ * Word 只接受 .docx（mammoth 解析；用户拍板去掉老 .doc）；
  * 暂不接受 .pages、WPS 私有格式、加密文档和扫描版 PDF（后续版本）。
  */
 export function validateTaskAttachment(

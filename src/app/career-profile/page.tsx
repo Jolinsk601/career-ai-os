@@ -26,6 +26,7 @@ import {
   saveResumeProfileDraft,
   saveUserProfile,
 } from "@/lib/career-session-storage";
+import { formatRoleNameForDisplay } from "@/lib/supported-career-goal";
 import { careerOsSyncService } from "@/services/career-os-sync-service";
 import {
   CareerProfileAuthenticationError,
@@ -477,7 +478,7 @@ function CareerProfileContent({
               已结合快速问卷与{calibration.sourceLabel}完成第一阶段能力校准。
             </p>
             <p className="mt-2 text-sm text-slate-500">
-              当前目标：<span className="font-semibold text-slate-800">{goal.roleName}</span>
+              当前目标：<span className="font-semibold text-slate-800">{formatRoleNameForDisplay(goal.roleName)}</span>
             </p>
           </div>
           <div className="grid grid-cols-2 gap-3">

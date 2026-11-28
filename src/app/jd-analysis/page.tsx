@@ -218,7 +218,7 @@ export default function JDAnalysisPage() {
                       clearError();
                     }}
                     maxLength={160}
-                    placeholder="例如：AI产品经理"
+                    placeholder="例如：AI 产品经理"
                     className="mt-2.5 h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm font-normal outline-none transition focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
                   />
                 </label>

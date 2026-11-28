@@ -23,6 +23,10 @@ import {
   saveGrowthRoadmap,
   saveUserProfile,
 } from "@/lib/career-session-storage";
+import {
+  formatRoleNameForDisplay,
+  isSupportedCareerGoal,
+} from "@/lib/supported-career-goal";
 import { careerGapAnalysisService } from "@/services/career-gap-analysis";
 import { growthRoadmapService } from "@/services/growth-roadmap";
 import { createGrowthRoadmapInput } from "@/services/growth-roadmap-service";
@@ -42,6 +46,7 @@ type GapPageState =
   | { status: "loading" }
   | { status: "missing-profile" }
   | { status: "missing-goal" }
+  | { status: "unsupported-goal" }
   | { status: "missing-jd" }
   | { status: "error" }
   | {
@@ -96,6 +101,11 @@ function CareerGapPage() {
       const goal = loadSelectedCareerGoal();
       if (!goal || goal.profileId !== profile.id) {
         setPageState({ status: "missing-goal" });
+        return;
+      }
+      // 没有胜任力模型的岗位不能用 AI 产品经理模型算 Gap。
+      if (!isSupportedCareerGoal(goal)) {
+        setPageState({ status: "unsupported-goal" });
         return;
       }
       const targetRoleProfile = loadActiveTargetRoleProfile(goal.goalId);
@@ -221,6 +231,13 @@ function CareerGapPage() {
             description="请先确认职业目标，再分析目标岗位要求。"
             href="/career-goals"
             action="选择目标岗位"
+          />
+        ) : pageState.status === "unsupported-goal" ? (
+          <StatusCard
+            title="当前目标岗位暂未开放"
+            description="V1 只开放「AI 产品经理」的完整能力模型，请先更换目标岗位。"
+            href="/career-goals"
+            action="更换目标岗位"
           />
         ) : pageState.status === "missing-jd" ? (
           <StatusCard
@@ -467,7 +484,7 @@ function GapAnalysisContent({
               距离目标岗位，你还缺哪些能力？
             </h1>
             <p className="mt-4 text-sm leading-7 text-slate-500 sm:text-base">
-              目标岗位：<span className="font-semibold text-slate-900">{analysis.targetRole}</span>
+              目标岗位：<span className="font-semibold text-slate-900">{formatRoleNameForDisplay(analysis.targetRole)}</span>
               <span className="mx-2 text-slate-300">·</span>
               当前画像：{profile.headline}
             </p>

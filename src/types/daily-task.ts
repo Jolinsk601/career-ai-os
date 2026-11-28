@@ -27,8 +27,13 @@ export interface TaskSubmissionArtifact {
   name: string;
   mimeType: string | null;
   size: number | null;
-  /** 文本答案或作品链接；二进制文件仅保存元信息。 */
+  /**
+   * 文本答案、作品链接，或服务端从图片/Word 抽取出的文本。
+   * 解析失败时为 null。
+   */
   content: string | null;
+  /** 附件没能解析出文字：仍存档并参与提交，但评审只能把它当有限证据。 */
+  evidenceLimited?: boolean;
 }
 
 /** 用户对一次任务执行结果的结构化反馈。 */

@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { BackButton } from "@/components/back-button";
 import { CapabilityAssessmentPanel } from "@/components/capability-assessment-panel";
 import { withRequireAuth } from "@/components/require-auth";
+import { useUser } from "@/contexts/user-context";
 import { isCareerGapAnalysisCurrent } from "@/lib/career-gap-context";
 import {
   loadActiveTargetRoleProfile,
@@ -22,6 +23,10 @@ import {
   saveUserProfile,
 } from "@/lib/career-session-storage";
 import { getRoadmapCurrentDay } from "@/lib/growth-roadmap-planning";
+import {
+  formatRoleNameForDisplay,
+  isSupportedCareerGoal,
+} from "@/lib/supported-career-goal";
 import { growthRoadmapService } from "@/services/growth-roadmap";
 import { careerGapAnalysisService } from "@/services/career-gap-analysis";
 import {
@@ -46,6 +51,7 @@ type RoadmapPageState =
   | { status: "loading" }
   | { status: "missing-profile" }
   | { status: "missing-goal" }
+  | { status: "unsupported-goal" }
   | { status: "missing-gap" }
   | { status: "error"; message?: string }
   | {
@@ -57,9 +63,33 @@ type RoadmapPageState =
 
 type AdjustmentPanel = "closed" | "frequency-warning" | "editing" | "preview";
 
+/**
+ * “开始执行路线”必须先把 executing 状态真正存到服务端，才允许进入每日任务。
+ * idle → saving（本地已写、服务端未确认）→ saved（可进入任务）/ error（已回滚）。
+ */
+type StartExecutionState =
+  | { status: "idle" }
+  | { status: "saving" }
+  | { status: "saved" }
+  /** PUT 已成功但没从服务端确认到 executing：保留状态，只提示，不回滚。 */
+  | { status: "unverified"; message: string }
+  | { status: "error"; message: string };
+
+/** 读取服务端快照里的路线状态，用来确认本地的 executing 真的落库了。 */
+async function fetchServerRoadmapStatus(): Promise<string | null> {
+  const response = await fetch("/api/user/workspace", { cache: "no-store" });
+  if (!response.ok) throw new Error("无法确认服务端保存结果。");
+  const payload = (await response.json()) as {
+    workspace?: { growthRoadmap?: { roadmapStatus?: string } | null } | null;
+  };
+  return payload.workspace?.growthRoadmap?.roadmapStatus ?? null;
+}
+
 function GrowthRoadmapPage() {
+  const { user, saveNow, syncNotice } = useUser();
   const [pageState, setPageState] = useState<RoadmapPageState>({ status: "loading" });
   const [isUpdating, setIsUpdating] = useState(false);
+  const [startState, setStartState] = useState<StartExecutionState>({ status: "idle" });
   const [customDays, setCustomDays] = useState("");
   const [adjustmentPanel, setAdjustmentPanel] = useState<AdjustmentPanel>("closed");
   const [adjustmentDays, setAdjustmentDays] = useState("");
@@ -78,6 +108,9 @@ function GrowthRoadmapPage() {
       const goal = loadSelectedCareerGoal();
       if (!goal || goal.profileId !== profile.id) {
         return setPageState({ status: "missing-goal" });
+      }
+      if (!isSupportedCareerGoal(goal)) {
+        return setPageState({ status: "unsupported-goal" });
       }
       const gapAnalysis = loadCareerGapAnalysis();
       const targetProfile = loadActiveTargetRoleProfile(goal.goalId);
@@ -260,10 +293,64 @@ function GrowthRoadmapPage() {
     setMessage("已根据你的新目标周期重新规划，已完成能力不会重复安排。");
   };
 
-  const startExecution = () => {
-    if (pageState.status !== "ready") return;
-    updateRoadmap(startRoadmapExecution(pageState.roadmap));
-    setMessage("成长路线已开始执行，任务中心将按当前阶段安排任务。");
+  const startExecution = async () => {
+    if (
+      pageState.status !== "ready" ||
+      pageState.roadmap.roadmapStatus !== "planning" ||
+      startState.status === "saving"
+    ) {
+      return;
+    }
+    const previousRoadmap = pageState.roadmap;
+    const nextRoadmap = startRoadmapExecution(previousRoadmap);
+
+    setStartState({ status: "saving" });
+    setMessage(null);
+    // 本地先写入（服务端保存读取的是 sessionStorage），但界面仍停留在“待确认”，
+    // 等服务端确认后才切换成执行中，避免出现“还没保存就能进任务中心”。
+    saveGrowthRoadmap(nextRoadmap);
+
+    try {
+      if (user) {
+        // 登录态必须等服务端确认，否则刷新 / 新标签页会从旧快照恢复成 planning。
+        // PUT 失败会抛错（回滚）；PUT 成功但校验读不到，不算保存失败。
+        await saveNow();
+        let confirmed = false;
+        for (let attempt = 0; attempt < 2 && !confirmed; attempt += 1) {
+          try {
+            confirmed = (await fetchServerRoadmapStatus()) === "executing";
+          } catch {
+            confirmed = false;
+          }
+        }
+        if (!confirmed) {
+          // 不回滚：PUT 已成功，回滚会把本地 planning 写回服务端抹掉执行状态。
+          // 读取当前本地快照：409 冲突时这里已被同步成服务端最新状态。
+          const latestLocal = loadGrowthRoadmap();
+          if (latestLocal) {
+            updateRoadmap(latestLocal);
+          }
+          setStartState({
+            status: "unverified",
+            message:
+              "执行状态已经提交保存，但暂时没有从服务端确认。请先刷新页面确认状态，确认前不要进入每日任务；如果状态仍为“待确认”，请重新点击开始。",
+          });
+          return;
+        }
+      }
+      updateRoadmap(nextRoadmap);
+      setStartState({ status: "saved" });
+      setMessage("成长路线已开始执行并保存，任务中心将按当前阶段安排任务。");
+    } catch {
+      // PUT 保存失败：回滚本地，仍为“待确认”，不伪装成已开始。
+      saveGrowthRoadmap(previousRoadmap);
+      updateRoadmap(previousRoadmap);
+      setStartState({
+        status: "error",
+        message:
+          "执行状态没有保存成功，路线仍是“待确认”。请检查网络后重试；在保存成功前不要进入每日任务。",
+      });
+    }
   };
 
   const confirmEndEarly = () => {
@@ -350,12 +437,19 @@ function GrowthRoadmapPage() {
       <Background />
       <div className="relative mx-auto w-full max-w-6xl px-5 py-6 sm:px-8 lg:px-10">
         <header><BackButton /></header>
+        {syncNotice ? (
+          <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800" role="status">
+            {syncNotice}
+          </div>
+        ) : null}
         {pageState.status === "loading" ? (
           <CenteredMessage title="正在生成成长路线…" loading />
         ) : pageState.status === "missing-profile" ? (
           <CenteredMessage title="还没有可用的职业画像" description="请先完成职业问答和画像分析。" href="/onboarding" action="开始职业探索" />
         ) : pageState.status === "missing-goal" ? (
           <CenteredMessage title="还没有选择目标岗位" description="请先确认一个目标岗位，再生成成长路线。" href="/career-goals" action="选择目标岗位" />
+        ) : pageState.status === "unsupported-goal" ? (
+          <CenteredMessage title="当前目标岗位暂未开放" description="V1 只开放「AI 产品经理」的完整能力模型，请先更换目标岗位。" href="/career-goals" action="更换目标岗位" />
         ) : pageState.status === "missing-gap" ? (
           <CenteredMessage title="还没有能力差距分析" description="请先分析当前能力与目标岗位之间的差距。" href="/career-gap" action="分析能力差距" />
         ) : pageState.status === "error" ? (
@@ -365,6 +459,7 @@ function GrowthRoadmapPage() {
             roadmap={pageState.roadmap}
             customDays={customDays}
             isUpdating={isUpdating}
+            startState={startState}
             message={message}
             adjustmentPanel={adjustmentPanel}
             adjustmentDays={adjustmentDays}
@@ -450,6 +545,7 @@ interface RoadmapContentProps {
   roadmap: GrowthRoadmap;
   customDays: string;
   isUpdating: boolean;
+  startState: StartExecutionState;
   message: string | null;
   adjustmentPanel: AdjustmentPanel;
   adjustmentDays: string;
@@ -460,7 +556,7 @@ interface RoadmapContentProps {
   calibration: CareerProfileCalibration | null;
   onCustomDaysChange(value: string): void;
   onRegenerate(options: GrowthRoadmapGenerationOptions): Promise<void>;
-  onStart(): void;
+  onStart(): Promise<void>;
   onRequestAdjustment(): void;
   onContinueAdjustment(): void;
   onCancelAdjustment(): void;
@@ -484,6 +580,12 @@ function RoadmapContent(props: RoadmapContentProps) {
     ? totalStages
     : roadmap.completedStages.length + Math.max(1, activeIndex + 1);
   const durationUi = durationPresentation[roadmap.durationAssessment.status];
+  // 执行状态还没被服务端确认时，徽标不能只写“执行中”，否则和下方提示矛盾。
+  const statusLabel =
+    roadmap.roadmapStatus === "executing" &&
+    props.startState.status === "unverified"
+      ? "执行中（待确认）"
+      : roadmapStatusLabels[roadmap.roadmapStatus];
 
   return (
     <div className="pb-16 pt-12 sm:pt-16">
@@ -491,7 +593,7 @@ function RoadmapContent(props: RoadmapContentProps) {
         <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <p className="text-xs font-semibold tracking-[0.18em] text-blue-600">GROWTH ROADMAP</p>
-            <h1 className="mt-3 text-balance text-3xl font-semibold tracking-[-0.035em] sm:text-4xl">{roadmap.targetRole}成长路线</h1>
+            <h1 className="mt-3 text-balance text-3xl font-semibold tracking-[-0.035em] sm:text-4xl">{formatRoleNameForDisplay(roadmap.targetRole)}成长路线</h1>
             <p className="mt-4 text-sm leading-7 text-slate-500 sm:text-base">
               目标周期：<strong className="text-slate-900">{roadmap.duration.selectedDays} 天</strong>
               <span className="mx-2 text-slate-300">·</span>
@@ -501,7 +603,7 @@ function RoadmapContent(props: RoadmapContentProps) {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700">{roadmapStatusLabels[roadmap.roadmapStatus]}</span>
+            <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700">{statusLabel}</span>
             <span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700">路线 V{roadmap.roadmapVersion}</span>
           </div>
         </div>
@@ -555,20 +657,43 @@ function RoadmapContent(props: RoadmapContentProps) {
 function LifecycleActions(props: RoadmapContentProps) {
   const { roadmap } = props;
   if (roadmap.roadmapStatus === "planning") {
+    const isSaving = props.startState.status === "saving";
     return (
-      <div className="mt-6 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          disabled={props.roadmap.verificationItems.length > 0}
-          onClick={props.onStart}
-          className="rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          开始执行路线
-        </button>
-        {props.roadmap.verificationItems.length > 0 ? (
-          <p className="text-xs text-amber-700">
-            还有待验证能力，需先完成验证才能开始执行
-          </p>
+      <div className="mt-6 flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={props.roadmap.verificationItems.length > 0 || isSaving}
+            onClick={() => void props.onStart()}
+            className="rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {isSaving ? "正在保存执行状态…" : "开始执行路线"}
+          </button>
+          {isSaving ? (
+            <p className="text-xs text-slate-500" aria-live="polite">
+              正在把执行状态保存到你的成长档案，保存成功后才能进入每日任务。
+            </p>
+          ) : null}
+          {props.roadmap.verificationItems.length > 0 ? (
+            <p className="text-xs text-amber-700">
+              还有待验证能力，需先完成验证才能开始执行
+            </p>
+          ) : null}
+        </div>
+        {props.startState.status === "error" ||
+        props.startState.status === "unverified" ? (
+          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3" role="alert">
+            <p className="text-xs leading-6 text-rose-700">
+              {props.startState.message}
+            </p>
+            <button
+              type="button"
+              onClick={() => void props.onStart()}
+              className="rounded-xl border border-rose-200 bg-white px-4 py-2 text-xs font-semibold text-rose-700"
+            >
+              重试保存
+            </button>
+          </div>
         ) : null}
       </div>
     );
@@ -579,9 +704,25 @@ function LifecycleActions(props: RoadmapContentProps) {
   return (
     <div className="mt-6">
       {roadmap.roadmapStatus === "executing" ? (
-        <div className="flex flex-wrap gap-3">
-          <button type="button" onClick={props.onRequestAdjustment} className="rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white">调整成长计划</button>
-          <button type="button" onClick={() => props.onShowEndConfirmation(true)} className="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-600">提前结束路线</button>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap gap-3">
+            {props.startState.status === "idle" ||
+            props.startState.status === "saved" ? (
+              <Link
+                href="/daily-tasks"
+                className="rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"
+              >
+                进入每日任务
+              </Link>
+            ) : null}
+            <button type="button" disabled={props.startState.status === "saving"} onClick={props.onRequestAdjustment} className="rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">调整成长计划</button>
+            <button type="button" disabled={props.startState.status === "saving"} onClick={() => props.onShowEndConfirmation(true)} className="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-600 disabled:opacity-50">提前结束路线</button>
+          </div>
+          {props.startState.status === "unverified" ? (
+            <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-6 text-amber-800" role="alert">
+              {props.startState.message}
+            </p>
+          ) : null}
         </div>
       ) : null}
       {roadmap.roadmapStatus === "adjusting" && props.adjustmentPanel === "closed" ? (

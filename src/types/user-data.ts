@@ -18,6 +18,7 @@ import type {
   LearningPreference,
   TaskHistoryEntry,
 } from "./task-agent";
+import type { UnsupportedRoleRequest } from "./unsupported-role-request";
 import type { UserProfile } from "./user-profile";
 
 export interface User {
@@ -113,6 +114,11 @@ export interface CareerWorkspaceSnapshot {
   targetRoleProfiles: TargetRoleProfile[];
   /** 当前能力验证会话；旧工作区没有该字段时按 null 兼容。 */
   capabilityAssessmentSession?: CapabilityAssessmentSession | null;
+  /**
+   * 用户希望后续开放的岗位（探索态）。不进入正式目标链路；
+   * 旧工作区没有该字段时按空数组兼容。
+   */
+  unsupportedRoleRequests?: UnsupportedRoleRequest[];
 }
 
 export interface AuthSessionState {

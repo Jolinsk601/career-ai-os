@@ -5,11 +5,23 @@ import { useEffect, useState } from "react";
 
 import { BackButton } from "@/components/back-button";
 import { withRequireAuth } from "@/components/require-auth";
+import { useUser } from "@/contexts/user-context";
 import { isCareerGapAnalysisCurrent } from "@/lib/career-gap-context";
 import {
+  TASK_ATTACHMENT_LIMITS,
+  validateTaskAttachment,
+} from "@/lib/task-attachment";
+import {
+  formatRoleNameForDisplay,
+  isSupportedCareerGoal,
+} from "@/lib/supported-career-goal";
+import {
+  loadAbilityProgress,
   loadActiveTargetRoleProfile,
+  loadCareerAssets,
   loadCareerGapAnalysis,
   loadCareerProfileCalibration,
+  loadCompletedCapabilities,
   loadDailyTasks,
   loadGrowthRecord,
   loadGrowthRoadmap,
@@ -26,6 +38,7 @@ import {
   saveLearningPreference,
   saveTaskHistory,
   saveUserProfile,
+  replaceCareerAssets,
 } from "@/lib/career-session-storage";
 import { abilityGrowthService } from "@/services/ability-growth";
 import { applyAbilityProgressToProfile } from "@/services/ability-growth-service";
@@ -78,6 +91,7 @@ type DailyTasksPageState =
   | { status: "loading" }
   | { status: "missing-profile" }
   | { status: "missing-goal" }
+  | { status: "unsupported-goal" }
   | { status: "missing-gap" }
   | { status: "missing-roadmap" }
   | { status: "roadmap-planning" }
@@ -87,6 +101,66 @@ type DailyTasksPageState =
   | ReadyState;
 
 type BusyAction = "more-tasks" | `feedback:${string}` | `replace:${string}`;
+
+/** 服务端提交时同样限制为 3 份产出；前端提前拦截。 */
+const MAX_SUBMISSION_FILES = 3;
+/** 与共享常量保持一致（PM 拍板 30–3000 字）。 */
+const TEXT_SUBMISSION_MIN_LENGTH = TASK_ATTACHMENT_LIMITS.textMinChars;
+const TEXT_SUBMISSION_MAX_LENGTH = TASK_ATTACHMENT_LIMITS.textMaxChars;
+const SUBMISSION_ACCEPT_EXTENSIONS = [
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".bmp",
+  ".docx",
+  ".txt",
+  ".md",
+].join(",");
+
+function formatLimitMb(bytes: number): string {
+  return `${Math.round((bytes / (1024 * 1024)) * 10) / 10}MB`;
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes}B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)}KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
+}
+
+/** 用与后端相同的纯函数做前期校验，避免前后端白名单各写一份。 */
+function checkSubmissionFiles(incoming: File[], existing: File[]) {
+  const accepted: File[] = [];
+  const errors: string[] = [];
+  const seen = new Set(
+    existing.map((file) => `${file.name}:${file.size}:${file.lastModified}`),
+  );
+  for (const file of incoming) {
+    const key = `${file.name}:${file.size}:${file.lastModified}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const validation = validateTaskAttachment({
+      fileName: file.name,
+      mimeType: file.type,
+      size: file.size,
+    });
+    if (!validation.ok) {
+      errors.push(`「${file.name}」${validation.message}`);
+      continue;
+    }
+    accepted.push(file);
+  }
+  if (existing.length + accepted.length > MAX_SUBMISSION_FILES) {
+    return {
+      accepted: accepted.slice(
+        0,
+        Math.max(0, MAX_SUBMISSION_FILES - existing.length),
+      ),
+      errors: [...errors, `一次最多上传 ${MAX_SUBMISSION_FILES} 个附件。`],
+    };
+  }
+  return { accepted, errors };
+}
 
 /** 任务提交后的成长反馈展示；字段全部取自已计算出的 TaskFeedbackAnalysis / AbilityProgress，不新增数据来源。 */
 interface FeedbackResultDisplay {
@@ -130,6 +204,7 @@ function buildContext(state: ReadyState, activeTasks = state.tasks): TaskAgentCo
 }
 
 function DailyTasksPage() {
+  const { syncNotice } = useUser();
   const [pageState, setPageState] = useState<DailyTasksPageState>({
     status: "loading",
   });
@@ -150,6 +225,10 @@ function DailyTasksPage() {
       const goal = loadSelectedCareerGoal();
       if (!goal || goal.profileId !== profile.id) {
         return setPageState({ status: "missing-goal" });
+      }
+      // 下游页面兜底：没有胜任力模型的岗位不能进入 Gap / 路线 / 任务链路。
+      if (!isSupportedCareerGoal(goal)) {
+        return setPageState({ status: "unsupported-goal" });
       }
       const gapAnalysis = loadCareerGapAnalysis();
       if (
@@ -421,14 +500,6 @@ function DailyTasksPage() {
           from: progress.previousLevel,
           to: progress.currentLevel,
         }));
-      setFeedbackResult({
-        taskId,
-        status: analysis.completionAssessment,
-        evaluation: analysis.completionEvaluation,
-        nextSuggestion: analysis.nextTaskSuggestion,
-        abilityChanges,
-      });
-
       const currentStageTasks = tasks.filter(
         (task) => task.stageId === pageState.roadmap.currentStage,
       );
@@ -452,17 +523,52 @@ function DailyTasksPage() {
         : pageState.roadmap;
       const stageChanged = roadmap.currentStage !== pageState.roadmap.currentStage;
 
-      saveDailyTasks(stageChanged ? [] : tasks);
-      saveTaskHistory(taskHistory);
-      saveLearningPreference(learningPreference);
-      saveGrowthRecord(growthRecord);
-      saveAbilityProgress(progresses);
-      if (careerAsset) saveCareerAsset(careerAsset);
-      saveUserProfile(profile);
-      if (stageAccepted) {
-        saveGrowthRoadmap(roadmap);
-        saveCompletedCapabilities(roadmap.completedCapabilities);
+      // 先快照，任一写入失败就回滚，避免任务被当成已完成；
+      // 写入顺序上，任务状态与画像（完成语义）放在最后。
+      const previousTasks = loadDailyTasks();
+      const previousTaskHistory = loadTaskHistory();
+      const previousLearningPreference = loadLearningPreference();
+      const previousGrowthRecord = loadGrowthRecord();
+      const previousAbilityProgress = loadAbilityProgress();
+      const previousCareerAssets = loadCareerAssets();
+      const previousProfile = loadUserProfile();
+      const previousRoadmap = loadGrowthRoadmap();
+      const previousCompletedCapabilities = loadCompletedCapabilities();
+
+      try {
+        saveTaskHistory(taskHistory);
+        saveLearningPreference(learningPreference);
+        saveGrowthRecord(growthRecord);
+        saveAbilityProgress(progresses);
+        if (careerAsset) saveCareerAsset(careerAsset);
+        if (stageAccepted) {
+          saveGrowthRoadmap(roadmap);
+          saveCompletedCapabilities(roadmap.completedCapabilities);
+        }
+        saveUserProfile(profile);
+        saveDailyTasks(stageChanged ? [] : tasks);
+      } catch (persistError) {
+        saveDailyTasks(previousTasks ?? []);
+        saveTaskHistory(previousTaskHistory);
+        if (previousLearningPreference) {
+          saveLearningPreference(previousLearningPreference);
+        }
+        if (previousGrowthRecord) saveGrowthRecord(previousGrowthRecord);
+        saveAbilityProgress(previousAbilityProgress ?? []);
+        replaceCareerAssets(previousCareerAssets);
+        if (previousProfile) saveUserProfile(previousProfile);
+        if (previousRoadmap) saveGrowthRoadmap(previousRoadmap);
+        saveCompletedCapabilities(previousCompletedCapabilities);
+        throw persistError;
       }
+      // 只有本地写入全部成功后才展示评审结果，避免“提交失败却显示任务完成”。
+      setFeedbackResult({
+        taskId,
+        status: analysis.completionAssessment,
+        evaluation: analysis.completionEvaluation,
+        nextSuggestion: analysis.nextTaskSuggestion,
+        abilityChanges,
+      });
       if (roadmap.roadmapStatus === "completed") {
         setPageState({ status: "roadmap-completed" });
         setMessage("全部阶段已通过验收，成长路线已完成。");
@@ -484,7 +590,7 @@ function DailyTasksPage() {
       );
       return true;
     } catch {
-      setErrorMessage("成果提交失败，任务状态未改变，请重新提交。");
+      setErrorMessage("成果提交失败，任务状态未更新，请稍后重试。");
       return false;
     } finally {
       setBusyAction(null);
@@ -502,12 +608,20 @@ function DailyTasksPage() {
       <div className="relative mx-auto w-full max-w-5xl px-5 py-6 sm:px-8 lg:px-10">
         <header><BackButton /></header>
 
+        {syncNotice ? (
+          <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800" role="status">
+            {syncNotice} 如果刚才提交的成果没出现在列表里，请重新提交一次。
+          </div>
+        ) : null}
+
         {pageState.status === "loading" ? (
           <CenteredMessage title="正在规划今日成长任务…" loading />
         ) : pageState.status === "missing-profile" ? (
           <CenteredMessage title="还没有可用的职业画像" description="请先完成职业问答和画像分析。" href="/onboarding" action="开始职业探索" />
         ) : pageState.status === "missing-goal" ? (
           <CenteredMessage title="还没有选择目标岗位" description="请先确认目标岗位，再生成今日任务。" href="/career-goals" action="选择目标岗位" />
+        ) : pageState.status === "unsupported-goal" ? (
+          <CenteredMessage title="当前目标岗位暂未开放" description="V1 只开放「AI 产品经理」的完整能力模型，请先改为该目标。" href="/career-goals" action="更换目标岗位" />
         ) : pageState.status === "missing-gap" ? (
           <CenteredMessage title="还没有能力 Gap" description="请先完成目标岗位能力差距分析。" href="/career-gap" action="分析能力 Gap" />
         ) : pageState.status === "missing-roadmap" ? (
@@ -596,7 +710,7 @@ function DailyTasksContent({
         <dl className="mt-6 grid gap-3 sm:grid-cols-2">
           <div className="rounded-2xl bg-slate-50 px-4 py-3">
             <dt className="text-[11px] text-slate-400">当前目标岗位</dt>
-            <dd className="mt-1 text-base font-semibold text-slate-900">{state.goal.roleName}</dd>
+            <dd className="mt-1 text-base font-semibold text-slate-900">{formatRoleNameForDisplay(state.goal.roleName)}</dd>
           </div>
           <div className="rounded-2xl bg-slate-50 px-4 py-3">
             <dt className="text-[11px] text-slate-400">当前阶段</dt>
@@ -710,31 +824,102 @@ function TaskCard({
   const [submissionText, setSubmissionText] = useState("");
   const [submissionLink, setSubmissionLink] = useState("");
   const [submissionFiles, setSubmissionFiles] = useState<File[]>([]);
+  const [submissionFileError, setSubmissionFileError] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const isCompleted = task.status === "completed";
   const isSubmitting = busyAction === `feedback:${task.taskId}`;
   const isReplacing = busyAction === `replace:${task.taskId}`;
+  const isUploading = uploadProgress !== null;
+  const trimmedTextLength = submissionText.trim().length;
+  const hasTextInput = trimmedTextLength > 0;
+  const textTooShort =
+    hasTextInput &&
+    trimmedTextLength < TEXT_SUBMISSION_MIN_LENGTH &&
+    submissionLink.trim().length === 0 &&
+    submissionFiles.length === 0;
   const canSubmitEvidence =
-    submissionText.trim().length > 0 ||
+    (hasTextInput && !textTooShort) ||
     submissionLink.trim().length > 0 ||
     submissionFiles.length > 0;
 
-  const submitTaskEvidence = async () => {
-    if (!canSubmitEvidence || isSubmitting) return;
-    const fileArtifacts: TaskSubmissionArtifact[] = await Promise.all(
-      submissionFiles.map(async (file, fileIndex) => ({
-        artifactId: `${task.taskId}-file-${Date.now()}-${fileIndex}`,
-        artifactType: file.type.startsWith("image/")
-          ? "image" as const
-          : "document" as const,
-        name: file.name,
-        mimeType: file.type || null,
-        size: file.size,
-        content:
-          file.type === "text/plain" || /\.txt$/i.test(file.name)
-            ? (await file.text()).slice(0, 8_000)
-            : null,
-      })),
+  const handleFileSelection = (fileList: FileList | null) => {
+    if (!fileList?.length) return;
+    const { accepted, errors } = checkSubmissionFiles(
+      Array.from(fileList),
+      submissionFiles,
     );
+    if (accepted.length > 0) {
+      setSubmissionFiles((current) => [...current, ...accepted]);
+    }
+    setSubmissionFileError(errors.length > 0 ? errors.join(" ") : null);
+  };
+
+  /**
+   * 逐个文件调用后端上传/解析接口（字段名 file，一次一个）。
+   * 解析出文字的附件把 content 一起带进评审；解析失败标 evidenceLimited，
+   * 上传本身失败则中止这次提交，不要把没有落盘的附件当成证据。
+   */
+  const uploadSubmissionFiles = async (): Promise<TaskSubmissionArtifact[]> => {
+    const uploaded: TaskSubmissionArtifact[] = [];
+    for (let index = 0; index < submissionFiles.length; index += 1) {
+      const file = submissionFiles[index];
+      setUploadProgress({ done: index, total: submissionFiles.length });
+      const formData = new FormData();
+      formData.append("file", file, file.name);
+
+      let response: Response;
+      try {
+        response = await fetch("/api/daily-tasks/attachments", {
+          method: "POST",
+          body: formData,
+        });
+      } catch {
+        throw new Error(`「${file.name}」上传失败，请检查网络后重试。`);
+      }
+
+      const payload = (await response.json().catch(() => null)) as {
+        artifact?: TaskSubmissionArtifact;
+        parseStatus?: "parsed" | "empty" | "failed";
+        message?: string;
+        error?: string;
+      } | null;
+
+      if (!response.ok || !payload?.artifact?.artifactId) {
+        throw new Error(
+          payload?.message ??
+            payload?.error ??
+            `「${file.name}」上传失败，请重试。`,
+        );
+      }
+
+      uploaded.push({
+        ...payload.artifact,
+        evidenceLimited: payload.parseStatus !== "parsed",
+      });
+    }
+    setUploadProgress(null);
+    return uploaded;
+  };
+
+  const submitTaskEvidence = async () => {
+    if (!canSubmitEvidence || isSubmitting || isUploading) return;
+
+    let fileArtifacts: TaskSubmissionArtifact[] = [];
+    if (submissionFiles.length > 0) {
+      try {
+        fileArtifacts = await uploadSubmissionFiles();
+      } catch (error) {
+        setUploadProgress(null);
+        setSubmissionFileError(
+          error instanceof Error ? error.message : "附件上传失败，请重试。",
+        );
+        return;
+      }
+    }
+
     const artifacts: TaskSubmissionArtifact[] = [
       ...(submissionText.trim()
         ? [{
@@ -767,6 +952,7 @@ function TaskCard({
       setSubmissionText("");
       setSubmissionLink("");
       setSubmissionFiles([]);
+      setSubmissionFileError(null);
     }
   };
 
@@ -830,16 +1016,89 @@ function TaskCard({
                         链接提交
                         <input type="url" value={submissionLink} onChange={(event) => setSubmissionLink(event.target.value)} placeholder="https://…" className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
                       </label>
-                      <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-dashed border-blue-200 bg-blue-50/45 px-4 py-4 text-xs text-slate-600">
-                        <span>{submissionFiles.length > 0 ? `已选择 ${submissionFiles.length} 个文件` : "上传图片、截图或文件"}</span>
-                        <span className="font-semibold text-blue-700">选择文件</span>
-                        <input type="file" multiple accept=".pdf,.doc,.docx,.txt,image/*" onChange={(event) => setSubmissionFiles(Array.from(event.target.files ?? []))} className="sr-only" />
-                      </label>
+                      <div className="rounded-xl border border-dashed border-blue-200 bg-blue-50/45 p-4">
+                        <label className="flex cursor-pointer items-center justify-between gap-4 text-xs text-slate-600">
+                          <span>{submissionFiles.length > 0 ? `已选择 ${submissionFiles.length} 个附件` : "上传图片、Word 或文本文件"}</span>
+                          <span className="font-semibold text-blue-700">选择文件</span>
+                          <input
+                            type="file"
+                            multiple
+                            accept={SUBMISSION_ACCEPT_EXTENSIONS}
+                            onChange={(event) => {
+                              handleFileSelection(event.currentTarget.files);
+                              event.currentTarget.value = "";
+                            }}
+                            disabled={isSubmitting || isUploading}
+                            className="sr-only"
+                          />
+                        </label>
+                        <p className="mt-2 text-[11px] leading-5 text-slate-400">
+                          图片 PNG / JPG / WEBP / BMP 单个 ≤
+                          {formatLimitMb(TASK_ATTACHMENT_LIMITS.maxImageBytes)}；Word
+                          DOC / DOCX 单个 ≤
+                          {formatLimitMb(TASK_ATTACHMENT_LIMITS.maxDocumentBytes)}（仅 .docx）；TXT
+                          / MD 单个 ≤
+                          {formatLimitMb(TASK_ATTACHMENT_LIMITS.maxTextBytes)}；一次最多{" "}
+                          {MAX_SUBMISSION_FILES} 个附件。图片只做 OCR，Word 只收 .docx，解析出的文字参与评审。
+                        </p>
+                        {submissionFiles.length > 0 ? (
+                          <ul className="mt-3 space-y-2">
+                            {submissionFiles.map((file) => (
+                              <li key={`${file.name}-${file.size}-${file.lastModified}`} className="flex items-center justify-between gap-3 rounded-lg bg-white px-3 py-2 text-xs text-slate-600">
+                                <span className="min-w-0 truncate">
+                                  {file.name}
+                                  <span className="ml-2 text-slate-400">{formatFileSize(file.size)}</span>
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={isSubmitting || isUploading}
+                                  onClick={() => {
+                                    setSubmissionFiles((current) =>
+                                      current.filter(
+                                        (item) =>
+                                          !(
+                                            item.name === file.name &&
+                                            item.size === file.size &&
+                                            item.lastModified === file.lastModified
+                                          ),
+                                      ),
+                                    );
+                                    setSubmissionFileError(null);
+                                  }}
+                                  className="shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold text-rose-600 disabled:opacity-40"
+                                  aria-label={`移除 ${file.name}`}
+                                >
+                                  移除
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        <div className="mt-2 min-h-5" aria-live="polite">
+                          {submissionFileError ? (
+                            <p className="text-[11px] font-medium leading-5 text-rose-600" role="alert">
+                              {submissionFileError}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="mt-6 flex justify-end">
-                      <button type="button" disabled={!canSubmitEvidence || busyAction !== null} onClick={() => void submitTaskEvidence()} className="inline-flex h-11 min-w-24 items-center justify-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white disabled:opacity-35">
-                        {isSubmitting ? "提交中…" : "提交"}
+                    <div className="mt-1 min-h-5 text-right">
+                      {textTooShort ? (
+                        <p className="text-[11px] font-medium text-amber-600" role="status">
+                          文字至少 {TEXT_SUBMISSION_MIN_LENGTH} 字；也可以改为上传附件或提交链接。
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <div className="mt-3 flex justify-end">
+                      <button type="button" disabled={!canSubmitEvidence || busyAction !== null || isUploading} onClick={() => void submitTaskEvidence()} className="inline-flex h-11 min-w-24 items-center justify-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white disabled:opacity-35">
+                        {isUploading
+                          ? `上传附件 ${(uploadProgress?.done ?? 0) + 1}/${uploadProgress?.total ?? submissionFiles.length}…`
+                          : isSubmitting
+                            ? "提交中…"
+                            : "提交"}
                       </button>
                     </div>
                   </section>
@@ -858,7 +1117,11 @@ function TextField({ label, value, onChange, placeholder }: { label: string; val
   return (
     <label className="text-xs font-medium text-slate-600">
       {label}
-      <textarea value={value} onChange={(event) => onChange(event.target.value)} rows={3} maxLength={500} placeholder={placeholder} className="mt-1.5 w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm leading-6 text-slate-700 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
+      <textarea value={value} onChange={(event) => onChange(event.target.value)} rows={4} maxLength={TEXT_SUBMISSION_MAX_LENGTH} placeholder={placeholder} className="mt-1.5 w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm leading-6 text-slate-700 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
+      <span className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
+        <span>{TEXT_SUBMISSION_MIN_LENGTH}–{TEXT_SUBMISSION_MAX_LENGTH} 字</span>
+        <span className={value.length > 0 && value.trim().length < TEXT_SUBMISSION_MIN_LENGTH ? "text-amber-600" : ""}>{value.trim().length} 字</span>
+      </span>
     </label>
   );
 }

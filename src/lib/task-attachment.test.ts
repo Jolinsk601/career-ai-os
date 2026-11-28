@@ -8,6 +8,11 @@ const jiti = createJiti(import.meta.url, { tsconfigPaths: true });
 const { validateTaskAttachment, truncateExtractedText, TASK_ATTACHMENT_LIMITS } =
   (await jiti.import("@/lib/task-attachment.ts")) as AttachmentModule;
 
+test("任务文字限制为 30–3000 字（前后端共享常量）", () => {
+  assert.equal(TASK_ATTACHMENT_LIMITS.textMinChars, 30);
+  assert.equal(TASK_ATTACHMENT_LIMITS.textMaxChars, 3_000);
+});
+
 test("Word 文档在 10MB 内允许上传", () => {
   const result = validateTaskAttachment({
     fileName: "任务产出.docx",
@@ -19,13 +24,14 @@ test("Word 文档在 10MB 内允许上传", () => {
   assert.equal(result.kind, "document");
 });
 
-test("旧版 .doc 也按 Word 处理", () => {
+test("旧版 .doc 被拒绝（只收 .docx）", () => {
   const result = validateTaskAttachment({
     fileName: "产出.doc",
     mimeType: "application/msword",
     size: 1024,
   });
-  assert.equal(result.kind, "document");
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "UNSUPPORTED_TYPE");
 });
 
 test("超过 10MB 的 Word 被拒绝并给出可执行提示", () => {

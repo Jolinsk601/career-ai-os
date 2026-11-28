@@ -22,6 +22,7 @@ import {
   loadUserProfile,
 } from "@/lib/career-session-storage";
 import { getRoadmapCurrentDay } from "@/lib/growth-roadmap-planning";
+import { formatRoleNameForDisplay } from "@/lib/supported-career-goal";
 import type { CareerState } from "@/types/career-state";
 import { useUser } from "@/contexts/user-context";
 
@@ -50,7 +51,7 @@ function getServerSessionSnapshot(): string {
 }
 
 export function CareerHomeGate({ children }: CareerHomeGateProps) {
-  const { isLoading, mode } = useUser();
+  const { isLoading, mode, syncNotice } = useUser();
   const sessionSnapshot = useSyncExternalStore(
     subscribeToSessionStorage,
     getCareerWorkspaceSnapshot,
@@ -141,8 +142,10 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
     : 0;
   const displayedTargetRole =
     activeTargetRoleProfile?.companyName
-      ? `${activeTargetRoleProfile.targetRoleName} · ${activeTargetRoleProfile.companyName}`
-      : activeTargetRoleProfile?.targetRoleName ?? goal.roleName;
+      ? `${formatRoleNameForDisplay(activeTargetRoleProfile.targetRoleName)} · ${activeTargetRoleProfile.companyName}`
+      : formatRoleNameForDisplay(
+          activeTargetRoleProfile?.targetRoleName ?? goal.roleName,
+        );
 
   const quickNavigation = [
     {
@@ -220,6 +223,12 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
           </Link>
           <UserAccountEntry />
         </header>
+
+        {syncNotice ? (
+          <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800" role="status">
+            {syncNotice} 如果本机的最近操作没有出现在下面的进度里，请刷新页面后重新做一次。
+          </div>
+        ) : null}
 
         <section className="pb-6 pt-5" aria-labelledby="dashboard-title">
           <div className="flex items-end justify-between gap-4">
