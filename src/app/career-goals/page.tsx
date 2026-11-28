@@ -295,7 +295,12 @@ export default function CareerGoalsPage() {
         openUnsupportedGoalDialog(goal);
         return;
       }
-      saveSelectedCareerGoal(goal);
+      // 自定义输入“AI 产品经理”时也存规范名，避免同一岗位出现两种写法。
+      saveSelectedCareerGoal(
+        hasCompetencyModel(goal)
+          ? { ...goal, roleName: getCanonicalSupportedRoleName() }
+          : goal,
+      );
       router.push("/");
       return;
     } catch (error) {

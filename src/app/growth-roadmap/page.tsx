@@ -580,6 +580,12 @@ function RoadmapContent(props: RoadmapContentProps) {
     ? totalStages
     : roadmap.completedStages.length + Math.max(1, activeIndex + 1);
   const durationUi = durationPresentation[roadmap.durationAssessment.status];
+  // 执行状态还没被服务端确认时，徽标不能只写“执行中”，否则和下方提示矛盾。
+  const statusLabel =
+    roadmap.roadmapStatus === "executing" &&
+    props.startState.status === "unverified"
+      ? "执行中（待确认）"
+      : roadmapStatusLabels[roadmap.roadmapStatus];
 
   return (
     <div className="pb-16 pt-12 sm:pt-16">
@@ -597,7 +603,7 @@ function RoadmapContent(props: RoadmapContentProps) {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700">{roadmapStatusLabels[roadmap.roadmapStatus]}</span>
+            <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700">{statusLabel}</span>
             <span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700">路线 V{roadmap.roadmapVersion}</span>
           </div>
         </div>

@@ -89,6 +89,9 @@ export function UserProvider({ children }: { children: ReactNode }) {
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const userRef = useRef<User | null>(null);
   const revisionRef = useRef<number | null>(null);
+  /** 连续 409 次数与自动同步暂停截止时间，避免冲突时 PUT→GET 紧循环。 */
+  const conflictStreakRef = useRef(0);
+  const syncPausedUntilRef = useRef(0);
 
   const hydrateAuthenticatedUser = useCallback(async (nextUser: User) => {
     try {
@@ -130,6 +133,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
 
   const saveNow = useCallback(async () => {
     if (!userRef.current) return;
+    if (Date.now() < syncPausedUntilRef.current) return;
     setIsSaving(true);
     try {
       if (revisionRef.current === null) {
@@ -142,14 +146,30 @@ export function UserProvider({ children }: { children: ReactNode }) {
       );
       if (saved.status === "conflict") {
         // 另一个标签页/设备已写入更新进度：不覆盖它，改为同步服务端最新状态。
+        conflictStreakRef.current += 1;
         const remote = await fetchWorkspace();
         revisionRef.current = remote.revision;
         if (remote.workspace) {
           importCareerWorkspace(remote.workspace);
+        }
+        if (conflictStreakRef.current === 1) {
           setSyncNotice("其他页面已更新职业成长档案，已同步为最新进度。");
+        } else {
+          // 持续冲突时退避：暂停自动同步一段时间，只保留一条提示，避免紧循环。
+          const pauseMs = Math.min(30_000, 3_000 * conflictStreakRef.current);
+          syncPausedUntilRef.current = Date.now() + pauseMs;
+          setSyncNotice(
+            `其他页面正在频繁更新职业成长档案，已暂停自动同步 ${Math.round(
+              pauseMs / 1000,
+            )} 秒。请确认最新进度后再继续。`,
+          );
+          window.setTimeout(() => {
+            window.dispatchEvent(new Event(careerWorkspaceChangeEvent));
+          }, pauseMs);
         }
         return;
       }
+      conflictStreakRef.current = 0;
       if (saved.revision !== null) revisionRef.current = saved.revision;
     } finally {
       setIsSaving(false);
