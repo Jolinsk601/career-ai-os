@@ -6,7 +6,14 @@ import { dirname, resolve } from "node:path";
 import Database from "better-sqlite3";
 
 import { resolveWorkspaceWrite } from "@/lib/workspace-revision";
-import type { TaskAttachmentRecord } from "@/data/user-data-repository";
+import type {
+  AiModelSelection,
+  ProviderKeySummary,
+  RateLimitEventRecord,
+  RateLimitOutcome,
+  StoredProviderKey,
+  TaskAttachmentRecord,
+} from "@/data/user-data-repository";
 
 import type { UserDataRepository, StoredUser, WorkspaceSaveResult } from "./user-data-repository";
 import type {
@@ -90,8 +97,10 @@ function createDatabase(): Database.Database {
     );
 
     CREATE TABLE IF NOT EXISTS career_profiles (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+      -- 主键用 user_id：快照里的 profile.id 可能来自游客或其它账号（登录迁移场景），
+      -- 拿它当主键会与已有用户冲突，导致整次保存 500（BUG-BE-01）。
+      id TEXT NOT NULL,
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       target_role TEXT NOT NULL,
       career_stage TEXT NOT NULL,
       profile_summary TEXT NOT NULL,
@@ -170,6 +179,40 @@ function createDatabase(): Database.Database {
     CREATE INDEX IF NOT EXISTS idx_ai_usage_user_feature_created
       ON ai_usage_records(user_id, feature, created_at DESC);
 
+    CREATE TABLE IF NOT EXISTS user_provider_keys (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      provider_id TEXT NOT NULL,
+      encrypted_key TEXT NOT NULL,
+      key_last4 TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, provider_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS user_ai_settings (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      provider_id TEXT NOT NULL,
+      model TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS rate_limit_events (
+      id TEXT PRIMARY KEY,
+      bucket TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      outcome TEXT NOT NULL,
+      weight INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_rate_limit_lookup
+      ON rate_limit_events (bucket, subject, created_at);
+
+    CREATE TABLE IF NOT EXISTS rate_limit_blocks (
+      key TEXT PRIMARY KEY,
+      blocked_until TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS task_attachments (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -193,6 +236,42 @@ function createDatabase(): Database.Database {
     database.exec(
       "ALTER TABLE career_workspaces ADD COLUMN revision INTEGER NOT NULL DEFAULT 0",
     );
+  }
+
+  // BUG-BE-01：老库的 career_profiles 主键是 id，跨账号/游客迁移会撞主键。
+  // 重建为 user_id 主键，数据按 user_id 保留每个用户最新一条。
+  const profileTableSql = (
+    database
+      .prepare(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'career_profiles'",
+      )
+      .get() as { sql?: string } | undefined
+  )?.sql;
+  if (profileTableSql && /id\s+TEXT\s+PRIMARY\s+KEY/i.test(profileTableSql)) {
+    database.exec(`
+      ALTER TABLE career_profiles RENAME TO career_profiles_legacy;
+      CREATE TABLE career_profiles (
+        id TEXT NOT NULL,
+        user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        target_role TEXT NOT NULL,
+        career_stage TEXT NOT NULL,
+        profile_summary TEXT NOT NULL,
+        strengths_json TEXT NOT NULL,
+        weaknesses_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      INSERT OR REPLACE INTO career_profiles (
+        id, user_id, target_role, career_stage, profile_summary,
+        strengths_json, weaknesses_json, created_at, updated_at
+      )
+      SELECT
+        id, user_id, target_role, career_stage, profile_summary,
+        strengths_json, weaknesses_json, created_at, updated_at
+      FROM career_profiles_legacy
+      ORDER BY updated_at ASC;
+      DROP TABLE career_profiles_legacy;
+    `);
   }
 
   const assessmentColumns = database
@@ -490,6 +569,190 @@ export class SqliteUserDataRepository implements UserDataRepository {
         record.parseStatus,
         record.createdAt,
       );
+  }
+
+  listProviderKeys(userId: string): ProviderKeySummary[] {
+    const rows = this.database
+      .prepare(
+        `SELECT provider_id, key_last4, updated_at FROM user_provider_keys
+         WHERE user_id = ? ORDER BY provider_id`,
+      )
+      .all(userId) as Array<{
+      provider_id: string;
+      key_last4: string;
+      updated_at: string;
+    }>;
+    return rows.map((row) => ({
+      providerId: row.provider_id,
+      keyLast4: row.key_last4,
+      updatedAt: row.updated_at,
+    }));
+  }
+
+  getProviderKey(userId: string, providerId: string): StoredProviderKey | null {
+    const row = this.database
+      .prepare(
+        `SELECT encrypted_key, key_last4 FROM user_provider_keys
+         WHERE user_id = ? AND provider_id = ?`,
+      )
+      .get(userId, providerId) as
+      | { encrypted_key: string; key_last4: string }
+      | undefined;
+    return row
+      ? { encryptedKey: row.encrypted_key, keyLast4: row.key_last4 }
+      : null;
+  }
+
+  upsertProviderKey(input: {
+    userId: string;
+    providerId: string;
+    encryptedKey: string;
+    keyLast4: string;
+  }): void {
+    const now = new Date().toISOString();
+    this.database
+      .prepare(
+        `INSERT INTO user_provider_keys (
+           user_id, provider_id, encrypted_key, key_last4, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, provider_id) DO UPDATE SET
+           encrypted_key = excluded.encrypted_key,
+           key_last4 = excluded.key_last4,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        input.userId,
+        input.providerId,
+        input.encryptedKey,
+        input.keyLast4,
+        now,
+        now,
+      );
+  }
+
+  deleteProviderKey(userId: string, providerId: string): void {
+    this.database
+      .prepare(
+        "DELETE FROM user_provider_keys WHERE user_id = ? AND provider_id = ?",
+      )
+      .run(userId, providerId);
+  }
+
+  loadAiSettings(userId: string): AiModelSelection | null {
+    const row = this.database
+      .prepare(
+        "SELECT provider_id, model FROM user_ai_settings WHERE user_id = ?",
+      )
+      .get(userId) as { provider_id: string; model: string } | undefined;
+    return row ? { providerId: row.provider_id, model: row.model } : null;
+  }
+
+  saveAiSettings(userId: string, providerId: string, model: string): void {
+    this.database
+      .prepare(
+        `INSERT INTO user_ai_settings (user_id, provider_id, model, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           provider_id = excluded.provider_id,
+           model = excluded.model,
+           updated_at = excluded.updated_at`,
+      )
+      .run(userId, providerId, model, new Date().toISOString());
+  }
+
+  recordRateLimitEvent(event: RateLimitEventRecord): void {
+    this.database
+      .prepare(
+        `INSERT INTO rate_limit_events (id, bucket, subject, outcome, weight, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        event.id,
+        event.bucket,
+        event.subject,
+        event.outcome,
+        event.weight,
+        event.createdAt,
+      );
+  }
+
+  countRateLimitEvents(
+    bucket: string,
+    subject: string,
+    sinceIso: string,
+    outcome: RateLimitOutcome | null = null,
+  ): number {
+    const row = this.database
+      .prepare(
+        `SELECT COALESCE(SUM(weight), 0) AS total FROM rate_limit_events
+         WHERE bucket = ? AND subject = ? AND created_at >= ?
+           AND (? IS NULL OR outcome = ?)`,
+      )
+      .get(bucket, subject, sinceIso, outcome, outcome) as
+      | { total: number }
+      | undefined;
+    return row?.total ?? 0;
+  }
+
+  countConsecutiveRateLimitFailures(
+    bucket: string,
+    subject: string,
+    sinceIso: string,
+    maxScan = 50,
+  ): number {
+    const rows = this.database
+      .prepare(
+        `SELECT outcome FROM rate_limit_events
+         WHERE bucket = ? AND subject = ? AND created_at >= ?
+         ORDER BY created_at DESC LIMIT ?`,
+      )
+      .all(bucket, subject, sinceIso, maxScan) as Array<{ outcome: string }>;
+    let failures = 0;
+    for (const row of rows) {
+      if (row.outcome !== "failure") break;
+      failures += 1;
+    }
+    return failures;
+  }
+
+  getRateLimitBlock(key: string, nowIso: string): string | null {
+    const row = this.database
+      .prepare(
+        "SELECT blocked_until FROM rate_limit_blocks WHERE key = ? AND blocked_until > ?",
+      )
+      .get(key, nowIso) as { blocked_until: string } | undefined;
+    return row?.blocked_until ?? null;
+  }
+
+  setRateLimitBlock(key: string, blockedUntilIso: string, nowIso: string): void {
+    this.database
+      .prepare(
+        `INSERT INTO rate_limit_blocks (key, blocked_until, created_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET
+           blocked_until = excluded.blocked_until,
+           created_at = excluded.created_at`,
+      )
+      .run(key, blockedUntilIso, nowIso);
+  }
+
+  clearRateLimitEvents(bucket: string, subject: string): void {
+    this.database
+      .prepare("DELETE FROM rate_limit_events WHERE bucket = ? AND subject = ?")
+      .run(bucket, subject);
+  }
+
+  summarizeTaskAttachmentsSince(
+    userId: string,
+    sinceIso: string,
+  ): { count: number; bytes: number } {
+    const row = this.database
+      .prepare(
+        `SELECT COUNT(*) AS count, COALESCE(SUM(size_bytes), 0) AS bytes
+         FROM task_attachments WHERE user_id = ? AND created_at >= ?`,
+      )
+      .get(userId, sinceIso) as { count: number; bytes: number } | undefined;
+    return { count: row?.count ?? 0, bytes: row?.bytes ?? 0 };
   }
 
   findTaskAttachment(

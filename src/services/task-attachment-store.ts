@@ -1,6 +1,6 @@
 import "server-only";
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 
 import { randomUUID } from "node:crypto";
@@ -61,6 +61,15 @@ export function storeTaskAttachment(input: {
       createdAt: new Date().toISOString(),
     },
   };
+}
+
+/** 上传成功但入库失败时删掉落盘文件，避免留下孤儿文件。 */
+export function deleteStoredAttachmentQuietly(storagePath: string): void {
+  try {
+    unlinkSync(storagePath);
+  } catch (error) {
+    console.warn("[TaskAttachment] 清理孤儿文件失败", storagePath, error);
+  }
 }
 
 /** 附件访问只允许本人：storagePath 必须位于本人的上传目录内。 */

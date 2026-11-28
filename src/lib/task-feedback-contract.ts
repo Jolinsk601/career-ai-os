@@ -2,6 +2,7 @@ import {
   isDailyTask,
   isTaskAgentContext,
 } from "@/lib/daily-task-contract";
+import { TASK_ATTACHMENT_LIMITS } from "@/lib/task-attachment";
 import type {
   DailyTask,
   TaskFeedback,
@@ -82,6 +83,12 @@ function isArtifactWithinLimits(artifact: TaskFeedback["artifacts"][number]): bo
   }
   if (artifact.artifactType === "document") {
     return artifact.size === null || artifact.size <= 10 * 1024 * 1024;
+  }
+  if (artifact.artifactType === "text") {
+    const length = Array.from(artifact.content ?? "").length;
+    // 用户拍板：任务文字回答 30–3000 字。图片/Word 的抽取文本不按这个限制。
+    return length >= TASK_ATTACHMENT_LIMITS.textMinChars &&
+      length <= TASK_ATTACHMENT_LIMITS.textMaxChars;
   }
   if (artifact.content) {
     return Array.from(artifact.content).length <= 20_000;

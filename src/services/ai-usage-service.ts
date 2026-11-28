@@ -10,15 +10,18 @@ import type {
   AIUsageTokenCount,
 } from "@/types/ai-usage";
 
-const GUEST_DAILY_LIMIT = 1;
-const USER_DAILY_LIMIT = 3;
+// 默认值已按用户拍板口径更新：登录 30 次/天，游客 3 次/天。
+const GUEST_DAILY_LIMIT = 3;
+const USER_DAILY_LIMIT = 30;
 const GUEST_DAILY_TOKEN_LIMIT = 120_000;
 const USER_DAILY_TOKEN_LIMIT = 300_000;
 const CHINA_TIME_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 export type AIUsageErrorCode =
   | "DAILY_LIMIT_REACHED"
-  | "TOKEN_BUDGET_EXCEEDED";
+  | "TOKEN_BUDGET_EXCEEDED"
+  | "PROVIDER_KEY_MISSING"
+  | "KEY_STORAGE_UNAVAILABLE";
 
 export class AIUsageError extends Error {
   constructor(
@@ -62,26 +65,38 @@ function getDailyLimit(
   feature: AIUsageFeature,
 ): number | null {
   if (principal.userType === "developer") return null;
-  if (feature !== "resume_analysis") return null;
+  // 用户自填 Key 不占平台额度，只做小时级防滥用限速。
+  if (principal.keySource === "user") return null;
+  void feature;
   return principal.userType === "guest"
-    ? readPositiveInteger("AI_GATEWAY_GUEST_DAILY_LIMIT", GUEST_DAILY_LIMIT)
-    : readPositiveInteger("AI_GATEWAY_USER_DAILY_LIMIT", USER_DAILY_LIMIT);
+    ? readPositiveInteger(
+        "RATE_LIMIT_AI_GUEST_DAILY_CALLS",
+        readPositiveInteger("AI_GATEWAY_GUEST_DAILY_LIMIT", GUEST_DAILY_LIMIT),
+      )
+    : readPositiveInteger(
+        "RATE_LIMIT_AI_USER_DAILY_CALLS",
+        readPositiveInteger("AI_GATEWAY_USER_DAILY_LIMIT", USER_DAILY_LIMIT),
+      );
 }
 
 function getDailyTokenLimit(
   principal: AIUsagePrincipal,
   feature: AIUsageFeature,
 ): number | null {
-  if (feature !== "resume_analysis") return null;
   if (principal.userType === "developer") return null;
+  if (principal.keySource === "user") return null;
+  void feature;
   return principal.userType === "guest"
     ? readPositiveInteger(
         "AI_GATEWAY_GUEST_DAILY_TOKEN_LIMIT",
         GUEST_DAILY_TOKEN_LIMIT,
       )
     : readPositiveInteger(
-        "AI_GATEWAY_USER_DAILY_TOKEN_LIMIT",
-        USER_DAILY_TOKEN_LIMIT,
+        "RATE_LIMIT_AI_USER_DAILY_TOKENS",
+        readPositiveInteger(
+          "AI_GATEWAY_USER_DAILY_TOKEN_LIMIT",
+          USER_DAILY_TOKEN_LIMIT,
+        ),
       );
 }
 

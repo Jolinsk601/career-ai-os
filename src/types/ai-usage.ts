@@ -17,6 +17,8 @@ export type AIUsageUserType = "guest" | "user" | "developer";
 export interface AIUsagePrincipal {
   id: string;
   userType: AIUsageUserType;
+  /** 本次调用用的是平台 Key 还是用户自填 Key；用户 Key 不占平台额度。 */
+  keySource?: "platform" | "user";
 }
 
 export interface AIUsageRecord {
