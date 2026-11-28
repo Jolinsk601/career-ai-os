@@ -5,7 +5,10 @@ import { dirname, resolve } from "node:path";
 
 import Database from "better-sqlite3";
 
-import type { UserDataRepository, StoredUser } from "./user-data-repository";
+import { resolveWorkspaceWrite } from "@/lib/workspace-revision";
+import type { TaskAttachmentRecord } from "@/data/user-data-repository";
+
+import type { UserDataRepository, StoredUser, WorkspaceSaveResult } from "./user-data-repository";
 import type {
   AIUsageFeature,
   AIUsageRecord,
@@ -28,6 +31,7 @@ interface UserRow {
 
 interface WorkspaceRow {
   snapshot_json: string;
+  revision?: number;
 }
 
 interface MemoryRow {
@@ -140,7 +144,8 @@ function createDatabase(): Database.Database {
     CREATE TABLE IF NOT EXISTS career_workspaces (
       user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       snapshot_json TEXT NOT NULL,
-      updated_at TEXT NOT NULL
+      updated_at TEXT NOT NULL,
+      revision INTEGER NOT NULL DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS ai_usage_records (
@@ -164,7 +169,31 @@ function createDatabase(): Database.Database {
       ON user_memories(user_id, importance DESC);
     CREATE INDEX IF NOT EXISTS idx_ai_usage_user_feature_created
       ON ai_usage_records(user_id, feature, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS task_attachments (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      file_name TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      storage_path TEXT NOT NULL,
+      extracted_text TEXT NOT NULL DEFAULT '',
+      parse_status TEXT NOT NULL DEFAULT 'empty',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_task_attachments_user
+      ON task_attachments(user_id, created_at DESC);
   `);
+
+  // 工作区快照版本号：多标签页/多设备并发写入时用于条件更新，避免旧快照覆盖新进度。
+  const workspaceColumns = database
+    .prepare("PRAGMA table_info(career_workspaces)")
+    .all() as Array<{ name: string }>;
+  if (!workspaceColumns.some((column) => column.name === "revision")) {
+    database.exec(
+      "ALTER TABLE career_workspaces ADD COLUMN revision INTEGER NOT NULL DEFAULT 0",
+    );
+  }
 
   const assessmentColumns = database
     .prepare("PRAGMA table_info(competency_assessments)")
@@ -273,18 +302,32 @@ export class SqliteUserDataRepository implements UserDataRepository {
       .run(tokenHash);
   }
 
-  saveWorkspace(userId: string, workspace: CareerWorkspaceSnapshot): void {
+  saveWorkspace(
+    userId: string,
+    workspace: CareerWorkspaceSnapshot,
+    expectedRevision?: number | null,
+  ): WorkspaceSaveResult {
     const now = new Date().toISOString();
-    const transaction = this.database.transaction(() => {
+    const transaction = this.database.transaction((): WorkspaceSaveResult => {
+      const existing = this.database
+        .prepare("SELECT revision FROM career_workspaces WHERE user_id = ?")
+        .get(userId) as { revision?: number } | undefined;
+      const currentRevision = existing?.revision ?? 0;
+      const decision = resolveWorkspaceWrite(currentRevision, expectedRevision);
+      if (decision.status === "conflict") {
+        return { status: "conflict", revision: decision.revision };
+      }
+      const nextRevision = decision.revision;
       this.database
         .prepare(
-          `INSERT INTO career_workspaces (user_id, snapshot_json, updated_at)
-           VALUES (?, ?, ?)
+          `INSERT INTO career_workspaces (user_id, snapshot_json, updated_at, revision)
+           VALUES (?, ?, ?, ?)
            ON CONFLICT(user_id) DO UPDATE SET
              snapshot_json = excluded.snapshot_json,
-             updated_at = excluded.updated_at`,
+             updated_at = excluded.updated_at,
+             revision = excluded.revision`,
         )
-        .run(userId, JSON.stringify(workspace), now);
+        .run(userId, JSON.stringify(workspace), now, nextRevision);
 
       const profile = workspace.userProfile;
       const goal = workspace.selectedCareerGoal;
@@ -390,8 +433,30 @@ export class SqliteUserDataRepository implements UserDataRepository {
           progress.updatedAt,
         );
       }
+
+      return { status: "saved", revision: nextRevision };
     });
-    transaction();
+    return transaction();
+  }
+
+  loadWorkspaceRecord(userId: string): {
+    workspace: CareerWorkspaceSnapshot;
+    revision: number;
+  } | null {
+    const row = this.database
+      .prepare(
+        "SELECT snapshot_json, revision FROM career_workspaces WHERE user_id = ?",
+      )
+      .get(userId) as WorkspaceRow | undefined;
+    if (!row) return null;
+    try {
+      return {
+        workspace: JSON.parse(row.snapshot_json) as CareerWorkspaceSnapshot,
+        revision: row.revision ?? 0,
+      };
+    } catch {
+      return null;
+    }
   }
 
   loadWorkspace(userId: string): CareerWorkspaceSnapshot | null {
@@ -404,6 +469,62 @@ export class SqliteUserDataRepository implements UserDataRepository {
     } catch {
       return null;
     }
+  }
+
+  insertTaskAttachment(record: TaskAttachmentRecord): void {
+    this.database
+      .prepare(
+        `INSERT INTO task_attachments (
+           id, user_id, file_name, mime_type, size_bytes, storage_path,
+           extracted_text, parse_status, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        record.id,
+        record.userId,
+        record.fileName,
+        record.mimeType,
+        record.sizeBytes,
+        record.storagePath,
+        record.extractedText,
+        record.parseStatus,
+        record.createdAt,
+      );
+  }
+
+  findTaskAttachment(
+    userId: string,
+    attachmentId: string,
+  ): TaskAttachmentRecord | null {
+    const row = this.database
+      .prepare(
+        `SELECT * FROM task_attachments WHERE id = ? AND user_id = ?`,
+      )
+      .get(attachmentId, userId) as
+      | {
+          id: string;
+          user_id: string;
+          file_name: string;
+          mime_type: string;
+          size_bytes: number;
+          storage_path: string;
+          extracted_text: string;
+          parse_status: string;
+          created_at: string;
+        }
+      | undefined;
+    if (!row) return null;
+    return {
+      id: row.id,
+      userId: row.user_id,
+      fileName: row.file_name,
+      mimeType: row.mime_type,
+      sizeBytes: row.size_bytes,
+      storagePath: row.storage_path,
+      extractedText: row.extracted_text,
+      parseStatus: row.parse_status as TaskAttachmentRecord["parseStatus"],
+      createdAt: row.created_at,
+    };
   }
 
   listUserMemories(userId: string): UserMemory[] {

@@ -8,6 +8,10 @@ import { aiGateway } from "@/services/ai-gateway";
 import { AIUsageError } from "@/services/ai-usage-service";
 import { resolveAIUsagePrincipal } from "@/services/ai-usage-identity";
 import type { CareerGoal } from "@/types/career-goal";
+import {
+  getCareerCompetencyModel,
+  getCareerCompetencyModelById,
+} from "@/utils/careerCompetency";
 import type { ResumeProfileDraft } from "@/types/career-profile";
 import type { UserProfile } from "@/types/user-profile";
 
@@ -20,12 +24,20 @@ function parseJsonField<T>(formData: FormData, name: string): T {
 }
 
 function getCompetencyRole(goal: CareerGoal): string {
-  if (
-    goal.roleName === "AI产品经理" ||
-    goal.templateGoalId === "ai-product-manager" ||
-    goal.goalId === "ai-product-manager"
-  ) {
-    return "AI产品经理";
+  // 按归一化岗位名匹配，不要在代码里硬编码字符串比较：
+  // 对外展示是“AI 产品经理”，数据里是“AI产品经理”，以后改名不能把这里弄坏。
+  const byName = getCareerCompetencyModel(goal.roleName);
+  if (byName) return byName.role;
+  // 自定义目标不允许靠 templateGoalId 借用别的岗位模型（与 workspace 岗位校验保持一致）。
+  if (goal.source !== "custom") {
+    const byTemplate = goal.templateGoalId
+      ? getCareerCompetencyModelById(goal.templateGoalId)
+      : null;
+    if (byTemplate) return byTemplate.role;
+    const byGoal = goal.goalId
+      ? getCareerCompetencyModelById(goal.goalId)
+      : null;
+    if (byGoal) return byGoal.role;
   }
   throw new Error(`暂未建立“${goal.roleName}”的职业胜任力模型。`);
 }

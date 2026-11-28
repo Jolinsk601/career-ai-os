@@ -1,5 +1,6 @@
 import { userDataRepository } from "@/data/sqlite-user-data-repository";
 import { requireCurrentUser } from "@/lib/auth";
+import { validateCareerGoalTransition } from "@/lib/career-goal-guard";
 import type { CareerWorkspaceSnapshot } from "@/types/user-data";
 
 export const runtime = "nodejs";
@@ -19,10 +20,20 @@ function isWorkspace(value: unknown): value is CareerWorkspaceSnapshot {
   );
 }
 
+function readRevision(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0
+    ? value
+    : null;
+}
+
 export async function GET(): Promise<Response> {
   try {
     const user = await requireCurrentUser();
-    return Response.json({ workspace: userDataRepository.loadWorkspace(user.id) });
+    const record = userDataRepository.loadWorkspaceRecord(user.id);
+    return Response.json({
+      workspace: record?.workspace ?? null,
+      revision: record?.revision ?? 0,
+    });
   } catch {
     return Response.json({ error: "请先登录。" }, { status: 401 });
   }
@@ -35,8 +46,38 @@ export async function PUT(request: Request): Promise<Response> {
     if (!isWorkspace(body.workspace)) {
       return Response.json({ error: "Career OS 工作区数据无效。" }, { status: 400 });
     }
-    userDataRepository.saveWorkspace(user.id, body.workspace);
-    return Response.json({ success: true });
+
+    // 岗位模型校验放在 API 层：只修 UI 无法阻止直接调用接口创建不支持岗位的正式目标。
+    const previous = userDataRepository.loadWorkspaceRecord(user.id);
+    const goalGuard = validateCareerGoalTransition(
+      previous?.workspace ?? null,
+      body.workspace,
+    );
+    if (!goalGuard.ok) {
+      return Response.json(
+        { error: goalGuard.message, code: goalGuard.code },
+        { status: 422 },
+      );
+    }
+
+    const expectedRevision = readRevision(body.revision);
+    const result = userDataRepository.saveWorkspace(
+      user.id,
+      body.workspace,
+      expectedRevision,
+    );
+    if (result.status === "conflict") {
+      // 客户端基于旧版本号提交：拒绝覆盖，把服务端最新版本号带回去让客户端重新同步。
+      return Response.json(
+        {
+          error: "其他页面已更新职业成长档案，已拒绝用旧进度覆盖。",
+          code: "WORKSPACE_REVISION_CONFLICT",
+          revision: result.revision,
+        },
+        { status: 409 },
+      );
+    }
+    return Response.json({ success: true, revision: result.revision });
   } catch (error) {
     if (error instanceof Error && error.message === "UNAUTHORIZED") {
       return Response.json({ error: "请先登录。" }, { status: 401 });

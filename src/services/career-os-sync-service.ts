@@ -1,6 +1,10 @@
 import { careerGapAnalysisService } from "@/services/career-gap-analysis";
 import { growthRoadmapService } from "@/services/growth-roadmap";
 import { createGrowthRoadmapInput } from "@/services/growth-roadmap-service";
+import {
+  isRoadmapImmutableToAutoRegeneration,
+  resolveSynchronizedRoadmap,
+} from "@/lib/growth-roadmap-sync";
 import type { CareerGapAnalysis } from "@/types/career-analysis";
 import type { CareerGoal } from "@/types/career-goal";
 import type { CareerProfileCalibration } from "@/types/career-profile";
@@ -23,6 +27,7 @@ export interface CareerOsSyncService {
     targetRoleProfile?: TargetRoleProfile | null,
     calibration?: CareerProfileCalibration | null,
     completedCapabilities?: CompletedCapability[],
+    existingRoadmap?: GrowthRoadmap | null,
   ): Promise<CareerOsSyncResult>;
 }
 
@@ -37,6 +42,7 @@ class DefaultCareerOsSyncService implements CareerOsSyncService {
     targetRoleProfile?: TargetRoleProfile | null,
     calibration?: CareerProfileCalibration | null,
     completedCapabilities: CompletedCapability[] = [],
+    existingRoadmap?: GrowthRoadmap | null,
   ): Promise<CareerOsSyncResult> {
     const gapAnalysis = await careerGapAnalysisService.analyzeCareerGap(
       userProfile,
@@ -44,7 +50,13 @@ class DefaultCareerOsSyncService implements CareerOsSyncService {
       targetRoleProfile,
       calibration,
     );
-    const roadmap = await growthRoadmapService.generateGrowthRoadmap(
+
+    // 已确认执行的路线不能因为一次简历校准被静默退回 planning。
+    if (isRoadmapImmutableToAutoRegeneration(existingRoadmap)) {
+      return { gapAnalysis, roadmap: existingRoadmap as GrowthRoadmap };
+    }
+
+    const candidate = await growthRoadmapService.generateGrowthRoadmap(
       {
         ...createGrowthRoadmapInput(
           userProfile,
@@ -57,7 +69,10 @@ class DefaultCareerOsSyncService implements CareerOsSyncService {
       },
     );
 
-    return { gapAnalysis, roadmap };
+    return {
+      gapAnalysis,
+      roadmap: resolveSynchronizedRoadmap(existingRoadmap, candidate).roadmap,
+    };
   }
 }
 

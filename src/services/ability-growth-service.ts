@@ -1,8 +1,5 @@
 import { createStableId } from "@/lib/career-model-utils";
-import type {
-  AbilityEvidenceRecord,
-  AbilityLevel,
-} from "@/types/ability";
+import type { AbilityEvidenceRecord } from "@/types/ability";
 import type { AbilityProgress } from "@/types/ability-progress";
 import type {
   DailyTask,
@@ -185,6 +182,12 @@ export function applyAbilityProgressToProfile(
   };
 }
 
+/**
+ * 能力证据累计，不直接修改正式能力等级。
+ *
+ * 产品规则：单个任务不足以把 Lv1 改成 Lv2。任务只产出证据权重与置信度，
+ * 正式等级在阶段复评（Capability Assessment）后由确定性规则统一更新。
+ */
 /** 透明的本地评分规则；DeepSeek 负责理解反馈，本服务只累计证据。 */
 export class MockAbilityGrowthService implements AbilityGrowthService {
   async evaluateTaskCompletion(
@@ -229,15 +232,8 @@ export class MockAbilityGrowthService implements AbilityGrowthService {
         (sum, record) => sum + record.weight,
         0,
       );
-      const distinctTaskIds = new Set(
-        currentCycleRecords.map((record) => record.taskId),
-      );
-      const shouldLevelUp =
-        accumulatedWeight >= 2 && distinctTaskIds.size >= 2;
-      const currentLevel = Math.min(
-        4,
-        previousLevel + (shouldLevelUp ? 1 : 0),
-      ) as AbilityLevel;
+      // 不因单个或少量任务提升等级；等级只由阶段复评更新。
+      const currentLevel = previousLevel;
       const currentConfidence = calculateConfidence(accumulatedWeight);
       const progress: AbilityProgress = {
         abilityId,
@@ -248,10 +244,10 @@ export class MockAbilityGrowthService implements AbilityGrowthService {
         currentLevel,
         previousConfidence: existingAbility?.confidence ?? 0.3,
         currentConfidence,
-        changeReason: shouldLevelUp
-          ? `累计完成不同任务形成 ${accumulatedWeight} 权重的能力证据，等级提升`
-          : `累计任务证据权重为 ${accumulatedWeight}，继续积累不同任务的实践证据`,
+        changeReason: `本次任务沉淀 ${evidenceRecord.weight} 权重的能力证据（累计 ${accumulatedWeight}）；等级不变，待阶段复评统一更新`,
         evidence: evidenceText,
+        evidenceWeight: evidenceRecord.weight,
+        levelChangeApplied: false,
         profileId: currentProfile.id,
         goalId,
         assessmentSource: "mock-rule",
@@ -260,7 +256,7 @@ export class MockAbilityGrowthService implements AbilityGrowthService {
 
       progressMetadata.set(progress, {
         evidenceRecords: [evidenceRecord],
-        lastLevelUpAt: shouldLevelUp ? now : previousLastLevelUpAt ?? null,
+        lastLevelUpAt: previousLastLevelUpAt ?? null,
       });
       progresses.push(progress);
     }
