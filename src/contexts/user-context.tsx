@@ -27,6 +27,8 @@ import type {
 interface UserContextValue extends AuthSessionState {
   isLoading: boolean;
   isSaving: boolean;
+  /** 多端/多标签页写入冲突后的提示；前端可展示“已同步最新进度”。 */
+  syncNotice: string | null;
   completeAuthentication(user: User): Promise<void>;
   logout(): Promise<void>;
   saveNow(): Promise<void>;
@@ -34,24 +36,49 @@ interface UserContextValue extends AuthSessionState {
 
 const UserContext = createContext<UserContextValue | null>(null);
 
-async function fetchWorkspace(): Promise<CareerWorkspaceSnapshot | null> {
-  const response = await fetch("/api/user/workspace", { cache: "no-store" });
-  if (!response.ok) return null;
-  const payload = (await response.json()) as {
-    workspace?: CareerWorkspaceSnapshot | null;
-  };
-  return payload.workspace ?? null;
+interface WorkspaceFetchResult {
+  workspace: CareerWorkspaceSnapshot | null;
+  revision: number;
 }
 
+async function fetchWorkspace(): Promise<WorkspaceFetchResult> {
+  const response = await fetch("/api/user/workspace", { cache: "no-store" });
+  if (!response.ok) return { workspace: null, revision: 0 };
+  const payload = (await response.json()) as {
+    workspace?: CareerWorkspaceSnapshot | null;
+    revision?: number;
+  };
+  return {
+    workspace: payload.workspace ?? null,
+    revision: typeof payload.revision === "number" ? payload.revision : 0,
+  };
+}
+
+/** 发送快照版本号；409 时服务端拒绝覆盖旧进度。 */
 async function persistWorkspace(
   workspace: CareerWorkspaceSnapshot,
-): Promise<void> {
+  revision: number | null,
+): Promise<{ status: "ok" | "conflict"; revision: number | null }> {
   const response = await fetch("/api/user/workspace", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ workspace }),
+    body: JSON.stringify({ workspace, revision }),
   });
+  if (response.status === 409) {
+    const payload = (await response.json().catch(() => ({}))) as {
+      revision?: number;
+    };
+    return {
+      status: "conflict",
+      revision: typeof payload.revision === "number" ? payload.revision : null,
+    };
+  }
   if (!response.ok) throw new Error("职业成长档案保存失败。");
+  const payload = (await response.json()) as { revision?: number };
+  return {
+    status: "ok",
+    revision: typeof payload.revision === "number" ? payload.revision : null,
+  };
 }
 
 export function UserProvider({ children }: { children: ReactNode }) {
@@ -59,20 +86,34 @@ export function UserProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const userRef = useRef<User | null>(null);
+  const revisionRef = useRef<number | null>(null);
 
   const hydrateAuthenticatedUser = useCallback(async (nextUser: User) => {
-    const localWorkspace = exportCareerWorkspace();
-    const remoteWorkspace = await fetchWorkspace();
-    if (remoteWorkspace?.userProfile) {
-      importCareerWorkspace(remoteWorkspace);
-    } else if (localWorkspace.userProfile) {
-      await persistWorkspace(localWorkspace);
-    } else if (remoteWorkspace) {
-      importCareerWorkspace(remoteWorkspace);
+    try {
+      const localWorkspace = exportCareerWorkspace();
+      const remote = await fetchWorkspace();
+      revisionRef.current = remote.revision;
+      if (remote.workspace?.userProfile) {
+        importCareerWorkspace(remote.workspace);
+      } else if (localWorkspace.userProfile) {
+        try {
+          const saved = await persistWorkspace(localWorkspace, remote.revision);
+          if (saved.revision !== null) revisionRef.current = saved.revision;
+        } catch {
+          // 登录后的首次同步失败不能把用户踢回登录页；本地数据还在，稍后自动重试。
+          setSyncNotice("本地职业成长档案暂时没有同步到账号，稍后会自动重试。");
+        }
+      } else if (remote.workspace) {
+        importCareerWorkspace(remote.workspace);
+      }
+    } catch {
+      setSyncNotice("暂时无法读取账号里的职业成长档案，已先使用本机数据。");
+    } finally {
+      userRef.current = nextUser;
+      setUser(nextUser);
     }
-    userRef.current = nextUser;
-    setUser(nextUser);
   }, []);
 
   const completeAuthentication = useCallback(
@@ -91,7 +132,25 @@ export function UserProvider({ children }: { children: ReactNode }) {
     if (!userRef.current) return;
     setIsSaving(true);
     try {
-      await persistWorkspace(exportCareerWorkspace());
+      if (revisionRef.current === null) {
+        const remote = await fetchWorkspace();
+        revisionRef.current = remote.revision;
+      }
+      const saved = await persistWorkspace(
+        exportCareerWorkspace(),
+        revisionRef.current,
+      );
+      if (saved.status === "conflict") {
+        // 另一个标签页/设备已写入更新进度：不覆盖它，改为同步服务端最新状态。
+        const remote = await fetchWorkspace();
+        revisionRef.current = remote.revision;
+        if (remote.workspace) {
+          importCareerWorkspace(remote.workspace);
+          setSyncNotice("其他页面已更新职业成长档案，已同步为最新进度。");
+        }
+        return;
+      }
+      if (saved.revision !== null) revisionRef.current = saved.revision;
     } finally {
       setIsSaving(false);
     }
@@ -143,10 +202,14 @@ export function UserProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!user) return;
     const persistBeforeLeaving = () => {
+      // 离开页面时也要带版本号，否则旧标签页关闭时会把新进度覆盖回去。
       void fetch("/api/user/workspace", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ workspace: exportCareerWorkspace() }),
+        body: JSON.stringify({
+          workspace: exportCareerWorkspace(),
+          revision: revisionRef.current,
+        }),
         keepalive: true,
       });
     };
@@ -160,11 +223,20 @@ export function UserProvider({ children }: { children: ReactNode }) {
       mode: user ? "authenticated" : "guest",
       isLoading,
       isSaving,
+      syncNotice,
       completeAuthentication,
       logout,
       saveNow,
     }),
-    [completeAuthentication, isLoading, isSaving, logout, saveNow, user],
+    [
+      completeAuthentication,
+      isLoading,
+      isSaving,
+      logout,
+      saveNow,
+      syncNotice,
+      user,
+    ],
   );
 
   return <UserContext.Provider value={value}>{children}</UserContext.Provider>;

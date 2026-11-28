@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { BackButton } from "@/components/back-button";
+import { useUser } from "@/contexts/user-context";
 import {
   loadSelectedCareerGoal,
   loadUserProfile,
@@ -14,6 +15,7 @@ import {
 import {
   SUPPORTED_ROLE_DISPLAY_NAME,
   formatRoleNameForDisplay,
+  getCanonicalSupportedRoleName,
   isSupportedCareerGoal,
 } from "@/lib/supported-career-goal";
 import { careerGoalRecommendationService } from "@/services/career-goal-recommendation";
@@ -90,6 +92,7 @@ function formatExperience(profile: UserProfile): string {
 
 export default function CareerGoalsPage() {
   const router = useRouter();
+  const { user, saveNow } = useUser();
   const [status, setStatus] = useState<PageStatus>("loading");
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [goals, setGoals] = useState<CareerGoal[]>([]);
@@ -202,9 +205,10 @@ export default function CareerGoalsPage() {
 
     setIsSwitchingGoal(true);
     try {
+      // 正式目标里存规范名（“AI产品经理”），展示时再补空格，避免数据出现两种写法。
       const goal = await careerGoalRecommendationService.createCustomCareerGoal(
         profile,
-        SUPPORTED_ROLE_DISPLAY_NAME,
+        getCanonicalSupportedRoleName(),
       );
       if (!hasCompetencyModel(goal)) {
         setSwitchGoalError("暂时无法切换到 AI 产品经理路线，请稍后重试。");
@@ -223,7 +227,7 @@ export default function CareerGoalsPage() {
   };
 
   /** 弹窗次操作：只记录希望支持的岗位，不写入正式目标。 */
-  const submitUnsupportedRoleRequest = () => {
+  const submitUnsupportedRoleRequest = async () => {
     if (!profile || !pendingUnsupportedGoal || roleRequestStatus === "submitting") {
       return;
     }
@@ -246,6 +250,16 @@ export default function CareerGoalsPage() {
         createdAt: new Date().toISOString(),
       });
       setRoleRequestStatus("success");
+      if (user) {
+        // 岗位需求同样走工作区保存（带 revision）；失败时保留本机记录并说明。
+        try {
+          await saveNow();
+        } catch {
+          setRoleRequestError(
+            "岗位需求已记录在本机，但暂时没有同步到账号，网络恢复后会自动重试。",
+          );
+        }
+      }
     } catch {
       setRoleRequestStatus("error");
       setRoleRequestError("岗位需求提交失败，请稍后重试。");
@@ -589,7 +603,7 @@ export default function CareerGoalsPage() {
                 <button
                   type="button"
                   disabled={roleRequestStatus === "submitting"}
-                  onClick={submitUnsupportedRoleRequest}
+                  onClick={() => void submitUnsupportedRoleRequest()}
                   className="mt-2 inline-flex h-11 w-full items-center justify-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-35"
                 >
                   {roleRequestStatus === "submitting" ? "正在提交…" : "提交岗位需求"}

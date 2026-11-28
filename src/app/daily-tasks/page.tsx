@@ -5,14 +5,16 @@ import { useEffect, useState } from "react";
 
 import { BackButton } from "@/components/back-button";
 import { withRequireAuth } from "@/components/require-auth";
-import {
-  TASK_SUBMISSION_ACCEPT,
-  TASK_SUBMISSION_LIMITS,
-  checkSubmissionFiles,
-  formatFileSize,
-} from "@/config/task-submission";
-import { formatRoleNameForDisplay } from "@/lib/supported-career-goal";
+import { useUser } from "@/contexts/user-context";
 import { isCareerGapAnalysisCurrent } from "@/lib/career-gap-context";
+import {
+  TASK_ATTACHMENT_LIMITS,
+  validateTaskAttachment,
+} from "@/lib/task-attachment";
+import {
+  formatRoleNameForDisplay,
+  isSupportedCareerGoal,
+} from "@/lib/supported-career-goal";
 import {
   loadAbilityProgress,
   loadActiveTargetRoleProfile,
@@ -89,6 +91,7 @@ type DailyTasksPageState =
   | { status: "loading" }
   | { status: "missing-profile" }
   | { status: "missing-goal" }
+  | { status: "unsupported-goal" }
   | { status: "missing-gap" }
   | { status: "missing-roadmap" }
   | { status: "roadmap-planning" }
@@ -98,6 +101,66 @@ type DailyTasksPageState =
   | ReadyState;
 
 type BusyAction = "more-tasks" | `feedback:${string}` | `replace:${string}`;
+
+/** 服务端提交时同样限制为 3 份产出；前端提前拦截。 */
+const MAX_SUBMISSION_FILES = 3;
+/** 文本上限仍是占位值，等产品拍板 3000 后前后端同值调整。 */
+const TEXT_SUBMISSION_MAX_LENGTH = 500;
+const SUBMISSION_ACCEPT_EXTENSIONS = [
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".bmp",
+  ".doc",
+  ".docx",
+  ".txt",
+  ".md",
+].join(",");
+
+function formatLimitMb(bytes: number): string {
+  return `${Math.round((bytes / (1024 * 1024)) * 10) / 10}MB`;
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes}B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)}KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
+}
+
+/** 用与后端相同的纯函数做前期校验，避免前后端白名单各写一份。 */
+function checkSubmissionFiles(incoming: File[], existing: File[]) {
+  const accepted: File[] = [];
+  const errors: string[] = [];
+  const seen = new Set(
+    existing.map((file) => `${file.name}:${file.size}:${file.lastModified}`),
+  );
+  for (const file of incoming) {
+    const key = `${file.name}:${file.size}:${file.lastModified}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const validation = validateTaskAttachment({
+      fileName: file.name,
+      mimeType: file.type,
+      size: file.size,
+    });
+    if (!validation.ok) {
+      errors.push(`「${file.name}」${validation.message}`);
+      continue;
+    }
+    accepted.push(file);
+  }
+  if (existing.length + accepted.length > MAX_SUBMISSION_FILES) {
+    return {
+      accepted: accepted.slice(
+        0,
+        Math.max(0, MAX_SUBMISSION_FILES - existing.length),
+      ),
+      errors: [...errors, `一次最多上传 ${MAX_SUBMISSION_FILES} 个附件。`],
+    };
+  }
+  return { accepted, errors };
+}
 
 /** 任务提交后的成长反馈展示；字段全部取自已计算出的 TaskFeedbackAnalysis / AbilityProgress，不新增数据来源。 */
 interface FeedbackResultDisplay {
@@ -141,6 +204,7 @@ function buildContext(state: ReadyState, activeTasks = state.tasks): TaskAgentCo
 }
 
 function DailyTasksPage() {
+  const { syncNotice } = useUser();
   const [pageState, setPageState] = useState<DailyTasksPageState>({
     status: "loading",
   });
@@ -161,6 +225,10 @@ function DailyTasksPage() {
       const goal = loadSelectedCareerGoal();
       if (!goal || goal.profileId !== profile.id) {
         return setPageState({ status: "missing-goal" });
+      }
+      // 下游页面兜底：没有胜任力模型的岗位不能进入 Gap / 路线 / 任务链路。
+      if (!isSupportedCareerGoal(goal)) {
+        return setPageState({ status: "unsupported-goal" });
       }
       const gapAnalysis = loadCareerGapAnalysis();
       if (
@@ -540,12 +608,20 @@ function DailyTasksPage() {
       <div className="relative mx-auto w-full max-w-5xl px-5 py-6 sm:px-8 lg:px-10">
         <header><BackButton /></header>
 
+        {syncNotice ? (
+          <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800" role="status">
+            {syncNotice} 如果刚才提交的成果没出现在列表里，请重新提交一次。
+          </div>
+        ) : null}
+
         {pageState.status === "loading" ? (
           <CenteredMessage title="正在规划今日成长任务…" loading />
         ) : pageState.status === "missing-profile" ? (
           <CenteredMessage title="还没有可用的职业画像" description="请先完成职业问答和画像分析。" href="/onboarding" action="开始职业探索" />
         ) : pageState.status === "missing-goal" ? (
           <CenteredMessage title="还没有选择目标岗位" description="请先确认目标岗位，再生成今日任务。" href="/career-goals" action="选择目标岗位" />
+        ) : pageState.status === "unsupported-goal" ? (
+          <CenteredMessage title="当前目标岗位暂未开放" description="V1 只开放「AI 产品经理」的完整能力模型，请先改为该目标。" href="/career-goals" action="更换目标岗位" />
         ) : pageState.status === "missing-gap" ? (
           <CenteredMessage title="还没有能力 Gap" description="请先完成目标岗位能力差距分析。" href="/career-gap" action="分析能力 Gap" />
         ) : pageState.status === "missing-roadmap" ? (
@@ -749,9 +825,14 @@ function TaskCard({
   const [submissionLink, setSubmissionLink] = useState("");
   const [submissionFiles, setSubmissionFiles] = useState<File[]>([]);
   const [submissionFileError, setSubmissionFileError] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const isCompleted = task.status === "completed";
   const isSubmitting = busyAction === `feedback:${task.taskId}`;
   const isReplacing = busyAction === `replace:${task.taskId}`;
+  const isUploading = uploadProgress !== null;
   const canSubmitEvidence =
     submissionText.trim().length > 0 ||
     submissionLink.trim().length > 0 ||
@@ -769,23 +850,69 @@ function TaskCard({
     setSubmissionFileError(errors.length > 0 ? errors.join(" ") : null);
   };
 
+  /**
+   * 逐个文件调用后端上传/解析接口（字段名 file，一次一个）。
+   * 解析出文字的附件把 content 一起带进评审；解析失败标 evidenceLimited，
+   * 上传本身失败则中止这次提交，不要把没有落盘的附件当成证据。
+   */
+  const uploadSubmissionFiles = async (): Promise<TaskSubmissionArtifact[]> => {
+    const uploaded: TaskSubmissionArtifact[] = [];
+    for (let index = 0; index < submissionFiles.length; index += 1) {
+      const file = submissionFiles[index];
+      setUploadProgress({ done: index, total: submissionFiles.length });
+      const formData = new FormData();
+      formData.append("file", file, file.name);
+
+      let response: Response;
+      try {
+        response = await fetch("/api/daily-tasks/attachments", {
+          method: "POST",
+          body: formData,
+        });
+      } catch {
+        throw new Error(`「${file.name}」上传失败，请检查网络后重试。`);
+      }
+
+      const payload = (await response.json().catch(() => null)) as {
+        artifact?: TaskSubmissionArtifact;
+        parseStatus?: "parsed" | "empty" | "failed";
+        message?: string;
+        error?: string;
+      } | null;
+
+      if (!response.ok || !payload?.artifact?.artifactId) {
+        throw new Error(
+          payload?.message ??
+            payload?.error ??
+            `「${file.name}」上传失败，请重试。`,
+        );
+      }
+
+      uploaded.push({
+        ...payload.artifact,
+        evidenceLimited: payload.parseStatus !== "parsed",
+      });
+    }
+    setUploadProgress(null);
+    return uploaded;
+  };
+
   const submitTaskEvidence = async () => {
-    if (!canSubmitEvidence || isSubmitting) return;
-    const fileArtifacts: TaskSubmissionArtifact[] = await Promise.all(
-      submissionFiles.map(async (file, fileIndex) => ({
-        artifactId: `${task.taskId}-file-${Date.now()}-${fileIndex}`,
-        artifactType: file.type.startsWith("image/")
-          ? "image" as const
-          : "document" as const,
-        name: file.name,
-        mimeType: file.type || null,
-        size: file.size,
-        content:
-          file.type === "text/plain" || /\.txt$/i.test(file.name)
-            ? (await file.text()).slice(0, 8_000)
-            : null,
-      })),
-    );
+    if (!canSubmitEvidence || isSubmitting || isUploading) return;
+
+    let fileArtifacts: TaskSubmissionArtifact[] = [];
+    if (submissionFiles.length > 0) {
+      try {
+        fileArtifacts = await uploadSubmissionFiles();
+      } catch (error) {
+        setUploadProgress(null);
+        setSubmissionFileError(
+          error instanceof Error ? error.message : "附件上传失败，请重试。",
+        );
+        return;
+      }
+    }
+
     const artifacts: TaskSubmissionArtifact[] = [
       ...(submissionText.trim()
         ? [{
@@ -884,22 +1011,28 @@ function TaskCard({
                       </label>
                       <div className="rounded-xl border border-dashed border-blue-200 bg-blue-50/45 p-4">
                         <label className="flex cursor-pointer items-center justify-between gap-4 text-xs text-slate-600">
-                          <span>{submissionFiles.length > 0 ? `已选择 ${submissionFiles.length} 个附件` : "上传图片或 Word 文档"}</span>
+                          <span>{submissionFiles.length > 0 ? `已选择 ${submissionFiles.length} 个附件` : "上传图片、Word 或文本文件"}</span>
                           <span className="font-semibold text-blue-700">选择文件</span>
                           <input
                             type="file"
                             multiple
-                            accept={TASK_SUBMISSION_ACCEPT}
+                            accept={SUBMISSION_ACCEPT_EXTENSIONS}
                             onChange={(event) => {
                               handleFileSelection(event.currentTarget.files);
                               event.currentTarget.value = "";
                             }}
-                            disabled={isSubmitting}
+                            disabled={isSubmitting || isUploading}
                             className="sr-only"
                           />
                         </label>
                         <p className="mt-2 text-[11px] leading-5 text-slate-400">
-                          支持图片（{TASK_SUBMISSION_LIMITS.image.label}，单个 ≤{TASK_SUBMISSION_LIMITS.image.maxBytesLabel}）或 {TASK_SUBMISSION_LIMITS.word.label}（单个 ≤{TASK_SUBMISSION_LIMITS.word.maxBytesLabel}），一次最多 {TASK_SUBMISSION_LIMITS.maxFiles} 个附件。
+                          图片 PNG / JPG / WEBP / BMP 单个 ≤
+                          {formatLimitMb(TASK_ATTACHMENT_LIMITS.maxImageBytes)}；Word
+                          DOC / DOCX 单个 ≤
+                          {formatLimitMb(TASK_ATTACHMENT_LIMITS.maxDocumentBytes)}；TXT
+                          / MD 单个 ≤
+                          {formatLimitMb(TASK_ATTACHMENT_LIMITS.maxTextBytes)}；一次最多{" "}
+                          {MAX_SUBMISSION_FILES} 个附件。图片和 Word 会解析出文字参与评审。
                         </p>
                         {submissionFiles.length > 0 ? (
                           <ul className="mt-3 space-y-2">
@@ -911,7 +1044,7 @@ function TaskCard({
                                 </span>
                                 <button
                                   type="button"
-                                  disabled={isSubmitting}
+                                  disabled={isSubmitting || isUploading}
                                   onClick={() => {
                                     setSubmissionFiles((current) =>
                                       current.filter(
@@ -945,8 +1078,12 @@ function TaskCard({
                     </div>
 
                     <div className="mt-6 flex justify-end">
-                      <button type="button" disabled={!canSubmitEvidence || busyAction !== null} onClick={() => void submitTaskEvidence()} className="inline-flex h-11 min-w-24 items-center justify-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white disabled:opacity-35">
-                        {isSubmitting ? "提交中…" : "提交"}
+                      <button type="button" disabled={!canSubmitEvidence || busyAction !== null || isUploading} onClick={() => void submitTaskEvidence()} className="inline-flex h-11 min-w-24 items-center justify-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white disabled:opacity-35">
+                        {isUploading
+                          ? `上传附件 ${(uploadProgress?.done ?? 0) + 1}/${uploadProgress?.total ?? submissionFiles.length}…`
+                          : isSubmitting
+                            ? "提交中…"
+                            : "提交"}
                       </button>
                     </div>
                   </section>
@@ -965,8 +1102,8 @@ function TextField({ label, value, onChange, placeholder }: { label: string; val
   return (
     <label className="text-xs font-medium text-slate-600">
       {label}
-      <textarea value={value} onChange={(event) => onChange(event.target.value)} rows={3} maxLength={TASK_SUBMISSION_LIMITS.textMaxLength} placeholder={placeholder} className="mt-1.5 w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm leading-6 text-slate-700 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
-      <span className="mt-1 block text-right text-[11px] text-slate-400">{value.length} / {TASK_SUBMISSION_LIMITS.textMaxLength}</span>
+      <textarea value={value} onChange={(event) => onChange(event.target.value)} rows={3} maxLength={TEXT_SUBMISSION_MAX_LENGTH} placeholder={placeholder} className="mt-1.5 w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm leading-6 text-slate-700 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
+      <span className="mt-1 block text-right text-[11px] text-slate-400">{value.length} / {TEXT_SUBMISSION_MAX_LENGTH}</span>
     </label>
   );
 }
