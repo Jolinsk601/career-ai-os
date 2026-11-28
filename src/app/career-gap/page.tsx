@@ -23,6 +23,7 @@ import {
   saveGrowthRoadmap,
   saveUserProfile,
 } from "@/lib/career-session-storage";
+import { formatRoleNameForDisplay } from "@/lib/supported-career-goal";
 import { careerGapAnalysisService } from "@/services/career-gap-analysis";
 import { growthRoadmapService } from "@/services/growth-roadmap";
 import { createGrowthRoadmapInput } from "@/services/growth-roadmap-service";
@@ -467,7 +468,7 @@ function GapAnalysisContent({
               距离目标岗位，你还缺哪些能力？
             </h1>
             <p className="mt-4 text-sm leading-7 text-slate-500 sm:text-base">
-              目标岗位：<span className="font-semibold text-slate-900">{analysis.targetRole}</span>
+              目标岗位：<span className="font-semibold text-slate-900">{formatRoleNameForDisplay(analysis.targetRole)}</span>
               <span className="mx-2 text-slate-300">·</span>
               当前画像：{profile.headline}
             </p>

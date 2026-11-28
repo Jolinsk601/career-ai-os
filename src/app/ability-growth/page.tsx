@@ -15,6 +15,7 @@ import {
   loadSelectedCareerGoal,
   loadUserProfile,
 } from "@/lib/career-session-storage";
+import { formatRoleNameForDisplay } from "@/lib/supported-career-goal";
 import { buildAbilityProfile } from "@/services/ability-profile-service";
 import type { AbilityProfile } from "@/types/ability-profile";
 
@@ -168,7 +169,7 @@ function AbilityGrowthContent({
             </h1>
             <p className="mt-4 text-sm leading-7 text-slate-500 sm:text-base">
               当前目标岗位：
-              <span className="font-semibold text-slate-900">{abilityProfile.targetRole}</span>
+              <span className="font-semibold text-slate-900">{formatRoleNameForDisplay(abilityProfile.targetRole)}</span>
             </p>
           </div>
 

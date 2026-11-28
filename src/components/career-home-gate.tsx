@@ -22,6 +22,7 @@ import {
   loadUserProfile,
 } from "@/lib/career-session-storage";
 import { getRoadmapCurrentDay } from "@/lib/growth-roadmap-planning";
+import { formatRoleNameForDisplay } from "@/lib/supported-career-goal";
 import type { CareerState } from "@/types/career-state";
 import { useUser } from "@/contexts/user-context";
 
@@ -141,8 +142,10 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
     : 0;
   const displayedTargetRole =
     activeTargetRoleProfile?.companyName
-      ? `${activeTargetRoleProfile.targetRoleName} · ${activeTargetRoleProfile.companyName}`
-      : activeTargetRoleProfile?.targetRoleName ?? goal.roleName;
+      ? `${formatRoleNameForDisplay(activeTargetRoleProfile.targetRoleName)} · ${activeTargetRoleProfile.companyName}`
+      : formatRoleNameForDisplay(
+          activeTargetRoleProfile?.targetRoleName ?? goal.roleName,
+        );
 
   const quickNavigation = [
     {

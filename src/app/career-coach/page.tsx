@@ -25,6 +25,7 @@ import {
   loadUserProfile,
   saveCareerCoachConversation,
 } from "@/lib/career-session-storage";
+import { formatRoleNameForDisplay } from "@/lib/supported-career-goal";
 import { careerCoachAgent } from "@/services/career-coach";
 import { buildCareerCoachContext } from "@/services/career-coach-context-service";
 import {
@@ -71,7 +72,7 @@ function createWelcomeMessage(context: CareerCoachContext): CareerCoachMessage {
   const coreGap = context.gapAnalysis.priorityOrder[0] ?? "当前核心能力";
   return createMessage(
     "assistant",
-    `我已经读取你的职业成长上下文。你当前的目标是“${context.targetRole.roleName}”，处于“${context.currentStage.stageName}”阶段，优先 Gap 是“${coreGap}”。你可以问我职业目标、成长路线、任务难度或能力差距，也可以问 AI 产品经理相关的概念和技术问题——知识类问题我会基于 Career OS 的知识库回答，并标出参考了哪些知识卡。`,
+    `我已经读取你的职业成长上下文。你当前的目标是“${formatRoleNameForDisplay(context.targetRole.roleName)}”，处于“${context.currentStage.stageName}”阶段，优先 Gap 是“${coreGap}”。你可以问我职业目标、成长路线、任务难度或能力差距，也可以问 AI 产品经理相关的概念和技术问题——知识类问题我会基于 Career OS 的知识库回答，并标出参考了哪些知识卡。`,
   );
 }
 
@@ -317,7 +318,7 @@ function CareerCoachWorkspace({ context }: { context: CareerCoachContext }) {
         </div>
 
         <dl className="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <ContextMetric label="目标岗位" value={context.targetRole.roleName} />
+          <ContextMetric label="目标岗位" value={formatRoleNameForDisplay(context.targetRole.roleName)} />
           <ContextMetric label="当前阶段" value={context.currentStage.stageName} />
           <ContextMetric label="当前核心 Gap" value={coreGap} />
           <ContextMetric

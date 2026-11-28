@@ -15,6 +15,7 @@ import {
   loadSelectedCareerGoal,
   loadUserProfile,
 } from "@/lib/career-session-storage";
+import { formatRoleNameForDisplay } from "@/lib/supported-career-goal";
 import { buildAbilityProfile } from "@/services/ability-profile-service";
 import type { CareerAsset, CareerAssetType } from "@/types/career-asset";
 
@@ -200,7 +201,7 @@ function CareerAssetsContent({
           <p className="text-xs font-semibold tracking-[0.18em] text-amber-600">CAREER ASSET SYSTEM</p>
           <h1 className="mt-3 text-3xl font-semibold tracking-[-0.035em] sm:text-4xl">职业资产中心</h1>
           <p className="mt-4 text-sm leading-7 text-slate-500">
-            围绕目标岗位 <span className="font-semibold text-slate-900">{targetRole}</span>，沉淀任务成果、项目案例与能力证明。
+            围绕目标岗位 <span className="font-semibold text-slate-900">{formatRoleNameForDisplay(targetRole)}</span>，沉淀任务成果、项目案例与能力证明。
           </p>
         </div>
 

@@ -15,6 +15,7 @@ import {
   loadSelectedCareerGoal,
   loadUserProfile,
 } from "@/lib/career-session-storage";
+import { formatRoleNameForDisplay } from "@/lib/supported-career-goal";
 import { buildAbilityProfile } from "@/services/ability-profile-service";
 import type { AbilityProfileItem } from "@/types/ability-profile";
 
@@ -133,7 +134,7 @@ function AbilityDetail({
           <div>
             <h1 className="text-3xl font-semibold tracking-[-0.035em] sm:text-4xl">{ability.abilityName}</h1>
             <p className="mt-4 text-sm text-slate-500">
-              目标岗位：<span className="font-semibold text-slate-900">{targetRole}</span>
+              目标岗位：<span className="font-semibold text-slate-900">{formatRoleNameForDisplay(targetRole)}</span>
             </p>
           </div>
           <div className="grid grid-cols-3 gap-3">

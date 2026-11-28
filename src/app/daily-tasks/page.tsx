@@ -5,11 +5,21 @@ import { useEffect, useState } from "react";
 
 import { BackButton } from "@/components/back-button";
 import { withRequireAuth } from "@/components/require-auth";
+import {
+  TASK_SUBMISSION_ACCEPT,
+  TASK_SUBMISSION_LIMITS,
+  checkSubmissionFiles,
+  formatFileSize,
+} from "@/config/task-submission";
+import { formatRoleNameForDisplay } from "@/lib/supported-career-goal";
 import { isCareerGapAnalysisCurrent } from "@/lib/career-gap-context";
 import {
+  loadAbilityProgress,
   loadActiveTargetRoleProfile,
+  loadCareerAssets,
   loadCareerGapAnalysis,
   loadCareerProfileCalibration,
+  loadCompletedCapabilities,
   loadDailyTasks,
   loadGrowthRecord,
   loadGrowthRoadmap,
@@ -26,6 +36,7 @@ import {
   saveLearningPreference,
   saveTaskHistory,
   saveUserProfile,
+  replaceCareerAssets,
 } from "@/lib/career-session-storage";
 import { abilityGrowthService } from "@/services/ability-growth";
 import { applyAbilityProgressToProfile } from "@/services/ability-growth-service";
@@ -421,14 +432,6 @@ function DailyTasksPage() {
           from: progress.previousLevel,
           to: progress.currentLevel,
         }));
-      setFeedbackResult({
-        taskId,
-        status: analysis.completionAssessment,
-        evaluation: analysis.completionEvaluation,
-        nextSuggestion: analysis.nextTaskSuggestion,
-        abilityChanges,
-      });
-
       const currentStageTasks = tasks.filter(
         (task) => task.stageId === pageState.roadmap.currentStage,
       );
@@ -452,17 +455,52 @@ function DailyTasksPage() {
         : pageState.roadmap;
       const stageChanged = roadmap.currentStage !== pageState.roadmap.currentStage;
 
-      saveDailyTasks(stageChanged ? [] : tasks);
-      saveTaskHistory(taskHistory);
-      saveLearningPreference(learningPreference);
-      saveGrowthRecord(growthRecord);
-      saveAbilityProgress(progresses);
-      if (careerAsset) saveCareerAsset(careerAsset);
-      saveUserProfile(profile);
-      if (stageAccepted) {
-        saveGrowthRoadmap(roadmap);
-        saveCompletedCapabilities(roadmap.completedCapabilities);
+      // 先快照，任一写入失败就回滚，避免任务被当成已完成；
+      // 写入顺序上，任务状态与画像（完成语义）放在最后。
+      const previousTasks = loadDailyTasks();
+      const previousTaskHistory = loadTaskHistory();
+      const previousLearningPreference = loadLearningPreference();
+      const previousGrowthRecord = loadGrowthRecord();
+      const previousAbilityProgress = loadAbilityProgress();
+      const previousCareerAssets = loadCareerAssets();
+      const previousProfile = loadUserProfile();
+      const previousRoadmap = loadGrowthRoadmap();
+      const previousCompletedCapabilities = loadCompletedCapabilities();
+
+      try {
+        saveTaskHistory(taskHistory);
+        saveLearningPreference(learningPreference);
+        saveGrowthRecord(growthRecord);
+        saveAbilityProgress(progresses);
+        if (careerAsset) saveCareerAsset(careerAsset);
+        if (stageAccepted) {
+          saveGrowthRoadmap(roadmap);
+          saveCompletedCapabilities(roadmap.completedCapabilities);
+        }
+        saveUserProfile(profile);
+        saveDailyTasks(stageChanged ? [] : tasks);
+      } catch (persistError) {
+        saveDailyTasks(previousTasks ?? []);
+        saveTaskHistory(previousTaskHistory);
+        if (previousLearningPreference) {
+          saveLearningPreference(previousLearningPreference);
+        }
+        if (previousGrowthRecord) saveGrowthRecord(previousGrowthRecord);
+        saveAbilityProgress(previousAbilityProgress ?? []);
+        replaceCareerAssets(previousCareerAssets);
+        if (previousProfile) saveUserProfile(previousProfile);
+        if (previousRoadmap) saveGrowthRoadmap(previousRoadmap);
+        saveCompletedCapabilities(previousCompletedCapabilities);
+        throw persistError;
       }
+      // 只有本地写入全部成功后才展示评审结果，避免“提交失败却显示任务完成”。
+      setFeedbackResult({
+        taskId,
+        status: analysis.completionAssessment,
+        evaluation: analysis.completionEvaluation,
+        nextSuggestion: analysis.nextTaskSuggestion,
+        abilityChanges,
+      });
       if (roadmap.roadmapStatus === "completed") {
         setPageState({ status: "roadmap-completed" });
         setMessage("全部阶段已通过验收，成长路线已完成。");
@@ -484,7 +522,7 @@ function DailyTasksPage() {
       );
       return true;
     } catch {
-      setErrorMessage("成果提交失败，任务状态未改变，请重新提交。");
+      setErrorMessage("成果提交失败，任务状态未更新，请稍后重试。");
       return false;
     } finally {
       setBusyAction(null);
@@ -596,7 +634,7 @@ function DailyTasksContent({
         <dl className="mt-6 grid gap-3 sm:grid-cols-2">
           <div className="rounded-2xl bg-slate-50 px-4 py-3">
             <dt className="text-[11px] text-slate-400">当前目标岗位</dt>
-            <dd className="mt-1 text-base font-semibold text-slate-900">{state.goal.roleName}</dd>
+            <dd className="mt-1 text-base font-semibold text-slate-900">{formatRoleNameForDisplay(state.goal.roleName)}</dd>
           </div>
           <div className="rounded-2xl bg-slate-50 px-4 py-3">
             <dt className="text-[11px] text-slate-400">当前阶段</dt>
@@ -710,6 +748,7 @@ function TaskCard({
   const [submissionText, setSubmissionText] = useState("");
   const [submissionLink, setSubmissionLink] = useState("");
   const [submissionFiles, setSubmissionFiles] = useState<File[]>([]);
+  const [submissionFileError, setSubmissionFileError] = useState<string | null>(null);
   const isCompleted = task.status === "completed";
   const isSubmitting = busyAction === `feedback:${task.taskId}`;
   const isReplacing = busyAction === `replace:${task.taskId}`;
@@ -717,6 +756,18 @@ function TaskCard({
     submissionText.trim().length > 0 ||
     submissionLink.trim().length > 0 ||
     submissionFiles.length > 0;
+
+  const handleFileSelection = (fileList: FileList | null) => {
+    if (!fileList?.length) return;
+    const { accepted, errors } = checkSubmissionFiles(
+      Array.from(fileList),
+      submissionFiles,
+    );
+    if (accepted.length > 0) {
+      setSubmissionFiles((current) => [...current, ...accepted]);
+    }
+    setSubmissionFileError(errors.length > 0 ? errors.join(" ") : null);
+  };
 
   const submitTaskEvidence = async () => {
     if (!canSubmitEvidence || isSubmitting) return;
@@ -767,6 +818,7 @@ function TaskCard({
       setSubmissionText("");
       setSubmissionLink("");
       setSubmissionFiles([]);
+      setSubmissionFileError(null);
     }
   };
 
@@ -830,11 +882,66 @@ function TaskCard({
                         链接提交
                         <input type="url" value={submissionLink} onChange={(event) => setSubmissionLink(event.target.value)} placeholder="https://…" className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
                       </label>
-                      <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-dashed border-blue-200 bg-blue-50/45 px-4 py-4 text-xs text-slate-600">
-                        <span>{submissionFiles.length > 0 ? `已选择 ${submissionFiles.length} 个文件` : "上传图片、截图或文件"}</span>
-                        <span className="font-semibold text-blue-700">选择文件</span>
-                        <input type="file" multiple accept=".pdf,.doc,.docx,.txt,image/*" onChange={(event) => setSubmissionFiles(Array.from(event.target.files ?? []))} className="sr-only" />
-                      </label>
+                      <div className="rounded-xl border border-dashed border-blue-200 bg-blue-50/45 p-4">
+                        <label className="flex cursor-pointer items-center justify-between gap-4 text-xs text-slate-600">
+                          <span>{submissionFiles.length > 0 ? `已选择 ${submissionFiles.length} 个附件` : "上传图片或 Word 文档"}</span>
+                          <span className="font-semibold text-blue-700">选择文件</span>
+                          <input
+                            type="file"
+                            multiple
+                            accept={TASK_SUBMISSION_ACCEPT}
+                            onChange={(event) => {
+                              handleFileSelection(event.currentTarget.files);
+                              event.currentTarget.value = "";
+                            }}
+                            disabled={isSubmitting}
+                            className="sr-only"
+                          />
+                        </label>
+                        <p className="mt-2 text-[11px] leading-5 text-slate-400">
+                          支持图片（{TASK_SUBMISSION_LIMITS.image.label}，单个 ≤{TASK_SUBMISSION_LIMITS.image.maxBytesLabel}）或 {TASK_SUBMISSION_LIMITS.word.label}（单个 ≤{TASK_SUBMISSION_LIMITS.word.maxBytesLabel}），一次最多 {TASK_SUBMISSION_LIMITS.maxFiles} 个附件。
+                        </p>
+                        {submissionFiles.length > 0 ? (
+                          <ul className="mt-3 space-y-2">
+                            {submissionFiles.map((file) => (
+                              <li key={`${file.name}-${file.size}-${file.lastModified}`} className="flex items-center justify-between gap-3 rounded-lg bg-white px-3 py-2 text-xs text-slate-600">
+                                <span className="min-w-0 truncate">
+                                  {file.name}
+                                  <span className="ml-2 text-slate-400">{formatFileSize(file.size)}</span>
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={isSubmitting}
+                                  onClick={() => {
+                                    setSubmissionFiles((current) =>
+                                      current.filter(
+                                        (item) =>
+                                          !(
+                                            item.name === file.name &&
+                                            item.size === file.size &&
+                                            item.lastModified === file.lastModified
+                                          ),
+                                      ),
+                                    );
+                                    setSubmissionFileError(null);
+                                  }}
+                                  className="shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold text-rose-600 disabled:opacity-40"
+                                  aria-label={`移除 ${file.name}`}
+                                >
+                                  移除
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        <div className="mt-2 min-h-5" aria-live="polite">
+                          {submissionFileError ? (
+                            <p className="text-[11px] font-medium leading-5 text-rose-600" role="alert">
+                              {submissionFileError}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
                     </div>
 
                     <div className="mt-6 flex justify-end">
@@ -858,7 +965,8 @@ function TextField({ label, value, onChange, placeholder }: { label: string; val
   return (
     <label className="text-xs font-medium text-slate-600">
       {label}
-      <textarea value={value} onChange={(event) => onChange(event.target.value)} rows={3} maxLength={500} placeholder={placeholder} className="mt-1.5 w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm leading-6 text-slate-700 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
+      <textarea value={value} onChange={(event) => onChange(event.target.value)} rows={3} maxLength={TASK_SUBMISSION_LIMITS.textMaxLength} placeholder={placeholder} className="mt-1.5 w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm leading-6 text-slate-700 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
+      <span className="mt-1 block text-right text-[11px] text-slate-400">{value.length} / {TASK_SUBMISSION_LIMITS.textMaxLength}</span>
     </label>
   );
 }

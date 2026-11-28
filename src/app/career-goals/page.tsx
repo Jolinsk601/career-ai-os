@@ -9,9 +9,14 @@ import {
   loadSelectedCareerGoal,
   loadUserProfile,
   saveSelectedCareerGoal,
+  saveUnsupportedRoleRequest,
 } from "@/lib/career-session-storage";
+import {
+  SUPPORTED_ROLE_DISPLAY_NAME,
+  formatRoleNameForDisplay,
+  isSupportedCareerGoal,
+} from "@/lib/supported-career-goal";
 import { careerGoalRecommendationService } from "@/services/career-goal-recommendation";
-import { resolveCareerCompetencyModel } from "@/utils/careerCompetency";
 import type { CareerGoal } from "@/types/career-goal";
 import type { CareerState } from "@/types/career-state";
 import type { UserProfile } from "@/types/user-profile";
@@ -91,10 +96,17 @@ export default function CareerGoalsPage() {
   const [customRoleName, setCustomRoleName] = useState("");
   const [customGoalError, setCustomGoalError] = useState<string | null>(null);
   const [isCreatingCustomGoal, setIsCreatingCustomGoal] = useState(false);
-  // 目前只有"AI产品经理"配了完整的职业胜任力模型，选中其他方向后续做JD分析/Gap分析
-  // 会直接报错。选中时先用同一套 resolveCareerCompetencyModel 判断一下，没有模型就弹窗
-  // 提示，而不是让用户走到后面才发现卡住。
+  // V1 只开放“AI 产品经理”一个完整胜任力模型。没有模型的岗位既不写入正式
+  // 目标，也不能借自定义目标的 templateGoalId 复用模板绕过。
   const [pendingUnsupportedGoal, setPendingUnsupportedGoal] = useState<CareerGoal | null>(null);
+  const [isRequestingRole, setIsRequestingRole] = useState(false);
+  const [roleRequestNote, setRoleRequestNote] = useState("");
+  const [roleRequestStatus, setRoleRequestStatus] = useState<
+    "idle" | "submitting" | "success" | "error"
+  >("idle");
+  const [roleRequestError, setRoleRequestError] = useState<string | null>(null);
+  const [isSwitchingGoal, setIsSwitchingGoal] = useState(false);
+  const [switchGoalError, setSwitchGoalError] = useState<string | null>(null);
 
   useEffect(() => {
     let isCancelled = false;
@@ -149,27 +161,95 @@ export default function CareerGoalsPage() {
   };
 
   const hasCompetencyModel = (goal: CareerGoal): boolean =>
-    Boolean(
-      resolveCareerCompetencyModel({
-        roleName: goal.roleName,
-        templateGoalId: goal.templateGoalId,
-        goalId: goal.goalId,
-      }),
-    );
+    isSupportedCareerGoal(goal);
+
+  const openUnsupportedGoalDialog = (goal: CareerGoal) => {
+    setPendingUnsupportedGoal(goal);
+    setIsRequestingRole(false);
+    setRoleRequestNote("");
+    setRoleRequestStatus("idle");
+    setRoleRequestError(null);
+    setSwitchGoalError(null);
+  };
+
+  const closeUnsupportedGoalDialog = () => {
+    setPendingUnsupportedGoal(null);
+    setIsRequestingRole(false);
+    setRoleRequestNote("");
+    setRoleRequestStatus("idle");
+    setRoleRequestError(null);
+    setSwitchGoalError(null);
+  };
 
   const handleSelectGoal = (goal: CareerGoal) => {
     if (!hasCompetencyModel(goal)) {
-      setPendingUnsupportedGoal(goal);
+      openUnsupportedGoalDialog(goal);
       return;
     }
     selectGoal(goal);
   };
 
-  const confirmPendingUnsupportedGoal = () => {
-    if (!pendingUnsupportedGoal) return;
-    const goal = pendingUnsupportedGoal;
-    setPendingUnsupportedGoal(null);
-    selectGoal(goal);
+  /** 弹窗主操作：放弃不支持的岗位，改为继续 AI 产品经理路线。 */
+  const continueWithSupportedGoal = async () => {
+    if (!profile || isSwitchingGoal) return;
+    setSwitchGoalError(null);
+    const supportedGoal = goals.find((goal) => hasCompetencyModel(goal));
+    if (supportedGoal) {
+      closeUnsupportedGoalDialog();
+      selectGoal({ ...supportedGoal, selected: true });
+      return;
+    }
+
+    setIsSwitchingGoal(true);
+    try {
+      const goal = await careerGoalRecommendationService.createCustomCareerGoal(
+        profile,
+        SUPPORTED_ROLE_DISPLAY_NAME,
+      );
+      if (!hasCompetencyModel(goal)) {
+        setSwitchGoalError("暂时无法切换到 AI 产品经理路线，请稍后重试。");
+        return;
+      }
+      closeUnsupportedGoalDialog();
+      saveSelectedCareerGoal({ ...goal, selected: true });
+      router.push("/");
+    } catch (error) {
+      setSwitchGoalError(
+        error instanceof Error ? error.message : "切换失败，请稍后重试。",
+      );
+    } finally {
+      setIsSwitchingGoal(false);
+    }
+  };
+
+  /** 弹窗次操作：只记录希望支持的岗位，不写入正式目标。 */
+  const submitUnsupportedRoleRequest = () => {
+    if (!profile || !pendingUnsupportedGoal || roleRequestStatus === "submitting") {
+      return;
+    }
+    const roleName = formatRoleNameForDisplay(
+      pendingUnsupportedGoal.roleName,
+    ).trim();
+    if (!roleName) {
+      setRoleRequestError("请填写希望支持的岗位名称。");
+      return;
+    }
+
+    setRoleRequestStatus("submitting");
+    setRoleRequestError(null);
+    try {
+      saveUnsupportedRoleRequest({
+        requestId: crypto.randomUUID(),
+        profileId: profile.id,
+        roleName,
+        note: roleRequestNote.trim() ? roleRequestNote.trim() : null,
+        createdAt: new Date().toISOString(),
+      });
+      setRoleRequestStatus("success");
+    } catch {
+      setRoleRequestStatus("error");
+      setRoleRequestError("岗位需求提交失败，请稍后重试。");
+    }
   };
 
   const submitCustomGoal = async (event: FormEvent<HTMLFormElement>) => {
@@ -198,7 +278,7 @@ export default function CareerGoalsPage() {
             );
       setIsCreatingCustomGoal(false);
       if (!hasCompetencyModel(goal)) {
-        setPendingUnsupportedGoal(goal);
+        openUnsupportedGoalDialog(goal);
         return;
       }
       saveSelectedCareerGoal(goal);
@@ -338,7 +418,7 @@ export default function CareerGoalsPage() {
                         <div>
                           <p className="text-xs font-medium text-slate-400">{goal.roleCategory}</p>
                           <h3 className="mt-1 text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl">
-                            {goal.roleName}
+                            {formatRoleNameForDisplay(goal.roleName)}
                           </h3>
                           <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-500">
                             {goal.description}
@@ -446,33 +526,112 @@ export default function CareerGoalsPage() {
 
       {pendingUnsupportedGoal ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 px-5 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 px-5 py-8 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
           aria-labelledby="unsupported-goal-title"
         >
-          <div className="w-full max-w-sm rounded-[1.75rem] border border-white bg-white p-6 text-center shadow-2xl">
-            <h2 id="unsupported-goal-title" className="text-lg font-semibold tracking-tight">
-              当前暂未开放此岗位模型，敬请期待～
-            </h2>
-            <p className="mt-3 text-sm leading-6 text-slate-500">
-              「{pendingUnsupportedGoal.roleName}」还没有配置完整的能力评估模型，选择后能力Gap分析、成长路线等环节暂时无法使用。
-            </p>
-            <div className="mt-6 flex flex-col gap-2">
+          <div className="max-h-full w-full max-w-md overflow-y-auto rounded-[1.75rem] border border-white bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4">
+              <h2 id="unsupported-goal-title" className="text-lg font-semibold tracking-tight">
+                当前暂未开放「{formatRoleNameForDisplay(pendingUnsupportedGoal.roleName)}」岗位模型
+              </h2>
               <button
                 type="button"
-                onClick={confirmPendingUnsupportedGoal}
-                className="inline-flex h-11 items-center justify-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white transition hover:bg-slate-800"
+                onClick={closeUnsupportedGoalDialog}
+                className="flex size-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-sm text-slate-500 transition hover:bg-slate-200"
+                aria-label="关闭"
               >
-                我知道了，仍然选择
+                ×
               </button>
+            </div>
+
+            {roleRequestStatus === "success" ? (
+              <div className="mt-4 rounded-2xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800" role="status">
+                已记录你的岗位需求。开放后我们会优先通知你，当前仍可先用「{SUPPORTED_ROLE_DISPLAY_NAME}」继续。
+              </div>
+            ) : (
+              <p className="mt-3 text-sm leading-6 text-slate-500">
+                V1 目前只开放「{SUPPORTED_ROLE_DISPLAY_NAME}」的完整能力模型。「{formatRoleNameForDisplay(pendingUnsupportedGoal.roleName)}」可以继续使用通用画像与通用问答，但暂时无法生成正式的能力 Gap 和成长路线。
+              </p>
+            )}
+
+            {isRequestingRole && roleRequestStatus !== "success" ? (
+              <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                <p className="text-xs font-medium text-slate-600">
+                  希望支持的目标岗位：
+                  <span className="ml-1 inline-flex rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700">
+                    {formatRoleNameForDisplay(pendingUnsupportedGoal.roleName)}
+                  </span>
+                </p>
+                <label htmlFor="unsupported-role-note" className="mt-3 block text-xs font-medium text-slate-600">
+                  补充说明（选填）
+                  <textarea
+                    id="unsupported-role-note"
+                    value={roleRequestNote}
+                    onChange={(event) => {
+                      setRoleRequestNote(event.target.value);
+                      setRoleRequestError(null);
+                    }}
+                    rows={3}
+                    maxLength={200}
+                    placeholder="例如：所在团队需要、希望优先开放的原因…"
+                    className="mt-1.5 w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm leading-6 text-slate-700 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
+                  />
+                </label>
+                <div className="mt-1 min-h-5" aria-live="polite">
+                  {roleRequestError ? (
+                    <p className="text-xs font-medium text-rose-600" role="alert">
+                      {roleRequestError}
+                    </p>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  disabled={roleRequestStatus === "submitting"}
+                  onClick={submitUnsupportedRoleRequest}
+                  className="mt-2 inline-flex h-11 w-full items-center justify-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-35"
+                >
+                  {roleRequestStatus === "submitting" ? "正在提交…" : "提交岗位需求"}
+                </button>
+              </div>
+            ) : null}
+
+            <div className="mt-5 flex flex-col gap-2">
               <button
                 type="button"
-                onClick={() => setPendingUnsupportedGoal(null)}
-                className="inline-flex h-11 items-center justify-center rounded-xl border border-slate-200 px-5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50"
+                disabled={isSwitchingGoal}
+                onClick={() => void continueWithSupportedGoal()}
+                className="inline-flex h-11 items-center justify-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-35"
               >
-                换一个方向
+                {isSwitchingGoal
+                  ? "正在切换…"
+                  : `选择 ${SUPPORTED_ROLE_DISPLAY_NAME}继续`}
               </button>
+              {roleRequestStatus !== "success" && !isRequestingRole ? (
+                <button
+                  type="button"
+                  disabled={isSwitchingGoal}
+                  onClick={() => setIsRequestingRole(true)}
+                  className="inline-flex h-11 items-center justify-center rounded-xl border border-slate-200 px-5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-35"
+                >
+                  提交希望支持的岗位
+                </button>
+              ) : null}
+              {roleRequestStatus === "success" ? (
+                <button
+                  type="button"
+                  onClick={closeUnsupportedGoalDialog}
+                  className="inline-flex h-11 items-center justify-center rounded-xl border border-slate-200 px-5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50"
+                >
+                  知道了
+                </button>
+              ) : null}
+              {switchGoalError ? (
+                <p className="text-xs font-medium text-rose-600" role="alert">
+                  {switchGoalError}
+                </p>
+              ) : null}
             </div>
           </div>
         </div>

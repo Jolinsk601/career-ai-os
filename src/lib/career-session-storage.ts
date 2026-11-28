@@ -23,6 +23,7 @@ import type {
   TaskHistoryEntry,
 } from "@/types/task-agent";
 import type { UserProfile } from "@/types/user-profile";
+import type { UnsupportedRoleRequest } from "@/types/unsupported-role-request";
 import type { CareerWorkspaceSnapshot } from "@/types/user-data";
 import { DEFAULT_ROADMAP_ADJUSTMENT_POLICY } from "@/config/growth-roadmap";
 import {
@@ -55,6 +56,7 @@ const storageKeys = {
   /** 旧版单对象 key，仅用于一次性兼容迁移。 */
   legacyTargetRoleProfile: "career-ai-os:target-role-profile:v1",
   targetRoleProfiles: "career-ai-os:target-role-profiles:v1",
+  unsupportedRoleRequests: "career-ai-os:unsupported-role-requests:v1",
 } as const;
 
 const downstreamStorageKeys = [
@@ -76,6 +78,9 @@ const downstreamStorageKeys = [
   storageKeys.legacyTargetRoleProfile,
   storageKeys.targetRoleProfiles,
 ] as const;
+
+/** 跟账号（而不是目标岗位）绑定的数据；换岗位时保留，换账号时清空。 */
+const profileScopedStorageKeys = [storageKeys.unsupportedRoleRequests] as const;
 
 function removeSessionValues(keys: readonly string[]): void {
   for (const key of keys) window.sessionStorage.removeItem(key);
@@ -122,6 +127,7 @@ export function getCareerWorkspaceSnapshot(): string {
     window.sessionStorage.getItem(storageKeys.capabilityAssessmentSession),
     window.sessionStorage.getItem(storageKeys.legacyTargetRoleProfile),
     window.sessionStorage.getItem(storageKeys.targetRoleProfiles),
+    window.sessionStorage.getItem(storageKeys.unsupportedRoleRequests),
   ]);
 }
 
@@ -149,6 +155,7 @@ export function exportCareerWorkspace(): CareerWorkspaceSnapshot {
         : null,
     targetRoleProfiles: loadTargetRoleProfiles(),
     capabilityAssessmentSession: loadCapabilityAssessmentSession(),
+    unsupportedRoleRequests: loadUnsupportedRoleRequests(),
   };
 }
 
@@ -157,7 +164,11 @@ export function importCareerWorkspace(
 ): void {
   suppressWorkspaceChange = true;
   try {
-    removeSessionValues([storageKeys.userProfile, ...downstreamStorageKeys]);
+    removeSessionValues([
+      storageKeys.userProfile,
+      ...downstreamStorageKeys,
+      ...profileScopedStorageKeys,
+    ]);
     const legacyWorkspaceProfile = (
       workspace as CareerWorkspaceSnapshot & {
         targetRoleProfile?: TargetRoleProfile | null;
@@ -191,6 +202,10 @@ export function importCareerWorkspace(
         storageKeys.capabilityAssessmentSession,
         workspace.capabilityAssessmentSession,
       ],
+      [
+        storageKeys.unsupportedRoleRequests,
+        workspace.unsupportedRoleRequests ?? [],
+      ],
       [storageKeys.legacyTargetRoleProfile, legacyWorkspaceProfile],
     ];
     for (const [key, value] of values) {
@@ -205,14 +220,21 @@ export function importCareerWorkspace(
 }
 
 export function clearCareerWorkspace(): void {
-  removeSessionValues([storageKeys.userProfile, ...downstreamStorageKeys]);
+  removeSessionValues([
+    storageKeys.userProfile,
+    ...downstreamStorageKeys,
+    ...profileScopedStorageKeys,
+  ]);
   window.dispatchEvent(new Event(careerWorkspaceChangeEvent));
 }
 
 export function saveUserProfile(profile: UserProfile): void {
   const previousProfile = loadUserProfile();
   if (previousProfile && previousProfile.id !== profile.id) {
-    removeSessionValues(downstreamStorageKeys);
+    removeSessionValues([
+      ...downstreamStorageKeys,
+      ...profileScopedStorageKeys,
+    ]);
   }
   writeSessionValue(storageKeys.userProfile, profile);
 }
@@ -1055,6 +1077,36 @@ export function saveCareerAsset(asset: CareerAsset): void {
 
 export function loadCareerAssets(): CareerAsset[] {
   return readSessionValue<CareerAsset[]>(storageKeys.careerAssets) ?? [];
+}
+
+/** 整体覆盖职业资产；用于任务提交失败时回滚已写入的资产。 */
+export function replaceCareerAssets(assets: CareerAsset[]): void {
+  writeSessionValue(storageKeys.careerAssets, assets);
+}
+
+export function saveUnsupportedRoleRequest(
+  request: UnsupportedRoleRequest,
+): void {
+  const existing = loadUnsupportedRoleRequests();
+  const normalizedName = request.roleName.trim().toLocaleLowerCase();
+  const next = existing.some(
+    (item) => item.roleName.trim().toLocaleLowerCase() === normalizedName,
+  )
+    ? existing.map((item) =>
+        item.roleName.trim().toLocaleLowerCase() === normalizedName
+          ? { ...item, note: request.note, createdAt: request.createdAt }
+          : item,
+      )
+    : [...existing, request];
+  writeSessionValue(storageKeys.unsupportedRoleRequests, next);
+}
+
+export function loadUnsupportedRoleRequests(): UnsupportedRoleRequest[] {
+  return (
+    readSessionValue<UnsupportedRoleRequest[]>(
+      storageKeys.unsupportedRoleRequests,
+    ) ?? []
+  );
 }
 
 export function saveCareerCoachConversation(
