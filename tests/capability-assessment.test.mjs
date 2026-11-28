@@ -8,6 +8,7 @@ import {
 } from "../src/lib/capability-assessment-planning.ts";
 import {
   capabilityFlowActionLabels,
+  capabilityFlowIncompleteMessage,
   resolveCapabilityFlowAction,
 } from "../src/lib/capability-assessment-flow.ts";
 import { splitRoadmapGaps } from "../src/lib/growth-roadmap-planning.ts";
@@ -20,22 +21,30 @@ const levels = {
   Lv4: "专家",
 };
 
-test("答题主操作由父级按提交状态推进", () => {
-  const firstAction = resolveCapabilityFlowAction({
+test("答题主操作跟随当前题是否答完：未答完只检查、答完才推进", () => {
+  // 历史断言假设“提交答案”与“下一题”是两个独立步骤，但组件从未实现两段式交互。
+  // 现以真实行为校验：未答完 → 只提示检查；答完 → 推进或提交整轮。
+  const incomplete = resolveCapabilityFlowAction({
     isLast: false,
-    isSubmitted: false,
+    isAnswered: false,
   });
   const nextAction = resolveCapabilityFlowAction({
     isLast: false,
-    isSubmitted: true,
+    isAnswered: true,
   });
   const finalAction = resolveCapabilityFlowAction({
     isLast: true,
-    isSubmitted: false,
+    isAnswered: true,
   });
-  assert.equal(capabilityFlowActionLabels[firstAction], "提交答案");
+  const lastIncomplete = resolveCapabilityFlowAction({
+    isLast: true,
+    isAnswered: false,
+  });
+  assert.equal(incomplete, "submit-answer");
   assert.equal(capabilityFlowActionLabels[nextAction], "下一题");
-  assert.equal(capabilityFlowActionLabels[finalAction], "完成验证");
+  assert.equal(capabilityFlowActionLabels[finalAction], "提交验证");
+  assert.equal(lastIncomplete, "submit-answer");
+  assert.equal(capabilityFlowIncompleteMessage(true), "请完成所有验证问题后提交。");
 });
 
 function competency(competencyId, verificationTypes = ["concept"]) {

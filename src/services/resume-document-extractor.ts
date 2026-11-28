@@ -45,7 +45,9 @@ async function extractPdfText(buffer: Buffer): Promise<string> {
 }
 
 async function extractImageText(buffer: Buffer): Promise<string> {
-  const worker = await createWorker(["chi_sim", "eng"]);
+  // 与任务产出附件共用同一份语言包缓存，避免容器重建后反复下载 chi_sim。
+  const cachePath = process.env.CAREER_OS_TESSERACT_CACHE ?? ".data/tesseract";
+  const worker = await createWorker(["chi_sim", "eng"], undefined, { cachePath });
   try {
     return (await worker.recognize(buffer)).data.text;
   } finally {

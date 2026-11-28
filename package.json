@@ -7,7 +7,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "node --test \"tests/**/*.test.mjs\" \"src/**/*.test.ts\"",
     "test:roadmap": "node --test tests/growth-roadmap-planning.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.6.0"
   },
   "dependencies": {
     "better-sqlite3": "^13.0.3",
