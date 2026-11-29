@@ -23,6 +23,61 @@ export function retentionCutoffIso(
   return new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
 }
 
+/** 到期前多少天开始提示（用户拍板：7 天，只提示、不提供续存）。 */
+export const ATTACHMENT_EXPIRY_WARNING_DAYS = 7;
+
+export type AttachmentExpiryStatus = "active" | "expiring_soon" | "expired";
+
+export interface AttachmentExpiryInfo {
+  /** 到期时间（ISO）。 */
+  expiresAt: string;
+  /** 今天到到期日还剩几天；已过期为 0 或负数。 */
+  daysUntilExpiry: number;
+  status: AttachmentExpiryStatus;
+  /** 前端提示用的现成文案；未临期时为 null。 */
+  message: string | null;
+}
+
+/**
+ * 计算单个附件的到期信息。
+ * 过期判定与下载 410 使用同一套规则（isAttachmentExpired），避免两处口径不一致。
+ */
+export function getAttachmentExpiry(
+  createdAt: string,
+  now: Date = new Date(),
+  retentionDays = getAttachmentRetentionDays(),
+): AttachmentExpiryInfo {
+  const created = Date.parse(createdAt);
+  const safeCreated = Number.isFinite(created) ? created : now.getTime();
+  const expiresMs = safeCreated + retentionDays * 24 * 60 * 60 * 1000;
+  const expiresAt = new Date(expiresMs).toISOString();
+  const dayMs = 24 * 60 * 60 * 1000;
+  const daysUntilExpiry = Math.ceil((expiresMs - now.getTime()) / dayMs);
+
+  if (now.getTime() >= expiresMs) {
+    return {
+      expiresAt,
+      daysUntilExpiry: Math.min(0, daysUntilExpiry),
+      status: "expired",
+      message: "该附件已到期，无法下载。任务记录与评审结果仍然保留。",
+    };
+  }
+  if (daysUntilExpiry <= ATTACHMENT_EXPIRY_WARNING_DAYS) {
+    return {
+      expiresAt,
+      daysUntilExpiry,
+      status: "expiring_soon",
+      message: `该附件将在 ${daysUntilExpiry} 天后到期，到期后无法下载，请及时下载保存。`,
+    };
+  }
+  return {
+    expiresAt,
+    daysUntilExpiry,
+    status: "active",
+    message: null,
+  };
+}
+
 export function isAttachmentExpired(
   createdAt: string,
   now: Date = new Date(),

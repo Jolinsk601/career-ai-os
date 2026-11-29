@@ -9,6 +9,7 @@ import {
   toArtifactType,
   validateTaskAttachment,
 } from "@/lib/task-attachment";
+import { getAttachmentExpiry } from "@/lib/attachment-retention";
 import { startOfDayInChina } from "@/lib/time-window";
 import {
   OcrLanguageMissingError,
@@ -191,6 +192,7 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
+  const expiry = getAttachmentExpiry(stored.record.createdAt);
   return Response.json(
     {
       artifact: {
@@ -203,6 +205,10 @@ export async function POST(request: Request): Promise<Response> {
       },
       parseStatus: extraction.parseStatus,
       downloadUrl: `/api/daily-tasks/attachments/${stored.attachmentId}`,
+      expiresAt: expiry.expiresAt,
+      daysUntilExpiry: expiry.daysUntilExpiry,
+      expiryStatus: expiry.status,
+      expiryMessage: expiry.message,
     },
     { status: 201 },
   );

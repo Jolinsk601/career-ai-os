@@ -76,6 +76,11 @@ test("导出包含画像/目标/路线/任务/证据与附件清单", () => {
   assert.equal(payload.attachments[0].downloadUrl, "/api/daily-tasks/attachments/att-1");
   // 超过 180 天的附件标记为过期（下载会 410）
   assert.equal(payload.attachments[1].expired, true);
+  assert.equal(payload.attachments[1].expiryStatus, "expired");
+  // 未到期附件带到期时间与剩余天数
+  assert.equal(payload.attachments[0].expiryStatus, "active");
+  assert.ok(payload.attachments[0].expiresAt > payload.attachments[0].createdAt);
+  assert.ok(payload.attachments[0].daysUntilExpiry > 7);
   assert.equal(payload.retention.attachmentRetentionDays, 180);
 });
 
