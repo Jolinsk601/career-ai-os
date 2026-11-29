@@ -18,6 +18,7 @@ export interface RateLimitConfig {
   aiPlatformUserDailyCalls: number;
   aiPlatformUserDailyTokens: number;
   aiPlatformGuestDailyCalls: number;
+  aiGuestPerIpPerHour: number;
   aiUserKeyPerHour: number;
   attachmentDailyFiles: number;
   attachmentDailyBytes: number;
@@ -52,6 +53,9 @@ export function loadRateLimitConfig(): RateLimitConfig {
       "RATE_LIMIT_AI_GUEST_DAILY_CALLS",
       3,
     ),
+    // 游客除了 cookie 额度，还按 IP 叠一层小时限速：清 cookie 不能无限重置。
+    // 只作用于游客，登录用户不受影响（共享出口 IP 的正常用户不会被误伤）。
+    aiGuestPerIpPerHour: readInt("RATE_LIMIT_AI_GUEST_IP_PER_HOUR", 30),
     aiUserKeyPerHour: readInt("RATE_LIMIT_AI_USER_KEY_PER_HOUR", 120),
     attachmentDailyFiles: readInt("RATE_LIMIT_ATTACHMENT_DAILY_FILES", 20),
     attachmentDailyBytes: readInt(

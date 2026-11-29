@@ -2,7 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 
 import { getCurrentUser } from "@/lib/auth";
 import type { AIUsagePrincipal } from "@/types/ai-usage";
@@ -17,6 +17,22 @@ function getDeveloperEmails(): Set<string> {
       .map((email) => email.trim().toLocaleLowerCase())
       .filter(Boolean),
   );
+}
+
+/** 取客户端 IP：优先 x-forwarded-for 第一段（Nginx 覆写），其次 x-real-ip。 */
+async function getRequestIp(): Promise<string | null> {
+  try {
+    const headerStore = await headers();
+    const forwarded = headerStore.get("x-forwarded-for");
+    if (forwarded) {
+      const first = forwarded.split(",")[0]?.trim();
+      if (first) return first;
+    }
+    const realIp = headerStore.get("x-real-ip");
+    return realIp?.trim() || null;
+  } catch {
+    return null;
+  }
 }
 
 export async function resolveAIUsagePrincipal(): Promise<AIUsagePrincipal> {
@@ -43,5 +59,10 @@ export async function resolveAIUsagePrincipal(): Promise<AIUsagePrincipal> {
     });
   }
 
-  return { id: `guest:${guestId}`, userType: "guest" };
+  return {
+    id: `guest:${guestId}`,
+    userType: "guest",
+    // 游客额度按 cookie 记，清 cookie 会重置；用 IP 再叠一层防刷（只对游客生效）。
+    ip: await getRequestIp(),
+  };
 }

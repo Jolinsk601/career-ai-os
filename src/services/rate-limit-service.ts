@@ -140,6 +140,27 @@ export const rateLimitService = {
     await record("register:ip", ip, "attempt");
   },
 
+  /** 游客 AI 的 IP 维度防刷（清 cookie 不能重置；不影响登录用户）。 */
+  async checkGuestAiIp(ip: string): Promise<RateLimitDecision> {
+    const config = loadRateLimitConfig();
+    const calls = await userDataRepository.countRateLimitEvents(
+      "ai:guest-ip",
+      ip,
+      isoBefore(new Date(), HOUR_MS),
+    );
+    return evaluateHourlyAttempts({
+      attempts: calls,
+      limit: config.aiGuestPerIpPerHour,
+      code: "GUEST_IP_RATE_LIMITED",
+      message:
+        "当前网络下的游客 AI 试用次数过多，请稍后再试；登录后可使用你的每日额度。",
+    });
+  },
+
+  async recordGuestAiIp(ip: string): Promise<void> {
+    await record("ai:guest-ip", ip, "attempt");
+  },
+
   /** 用户自填 Key 的防滥用限速（不占平台额度）。 */
   async checkUserKeyAiCall(userId: string): Promise<RateLimitDecision> {
     const config = loadRateLimitConfig();
