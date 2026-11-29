@@ -114,6 +114,8 @@ export default function CareerAssetsPage() {
       <div className="relative mx-auto w-full max-w-6xl px-5 py-6 sm:px-8 lg:px-10">
         <header><BackButton /></header>
 
+        <AttachmentExpiryList className="mt-6" />
+
         {pageState.status === "loading" ? (
           <StatusCard title="正在读取职业资产…" />
         ) : pageState.status === "missing-context" ? (
@@ -124,14 +126,11 @@ export default function CareerAssetsPage() {
             action="开始职业探索"
           />
         ) : (
-          <>
-            <AttachmentExpiryList className="mt-6" />
-            <CareerAssetsContent
-              targetRole={pageState.targetRole}
-              assets={pageState.assets}
-              abilityIdByName={pageState.abilityIdByName}
-            />
-          </>
+          <CareerAssetsContent
+            targetRole={pageState.targetRole}
+            assets={pageState.assets}
+            abilityIdByName={pageState.abilityIdByName}
+          />
         )}
       </div>
     </main>
