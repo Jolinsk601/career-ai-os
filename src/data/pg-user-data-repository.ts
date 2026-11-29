@@ -277,6 +277,42 @@ export class PgUserDataRepository {
       : null;
   }
 
+  async listTaskAttachments(userId: string): Promise<TaskAttachmentRecord[]> {
+    const { rows } = await this.query<TaskAttachmentRecord>(
+      `SELECT * FROM task_attachments WHERE user_id = $1 ORDER BY created_at DESC`,
+      [userId],
+    );
+    return rows.map((row) => ({ ...row, sizeBytes: Number(row.sizeBytes) }));
+  }
+
+  async listExpiredTaskAttachments(
+    cutoffIso: string,
+    limit = 500,
+  ): Promise<
+    Array<Pick<TaskAttachmentRecord, "id" | "userId" | "storagePath" | "createdAt">>
+  > {
+    const { rows } = await this.query<{
+      id: string;
+      user_id: string;
+      storage_key: string;
+      created_at: string;
+    }>(
+      `SELECT id, user_id, storage_key, created_at FROM task_attachments
+       WHERE created_at < $1 ORDER BY created_at ASC LIMIT $2`,
+      [cutoffIso, limit],
+    );
+    return rows.map((row) => ({
+      id: row.id,
+      userId: row.user_id,
+      storagePath: row.storage_key,
+      createdAt: new Date(row.created_at).toISOString(),
+    }));
+  }
+
+  async deleteTaskAttachment(attachmentId: string): Promise<void> {
+    await this.query("DELETE FROM task_attachments WHERE id = $1", [attachmentId]);
+  }
+
   async summarizeTaskAttachmentsSince(
     userId: string,
     sinceIso: string,

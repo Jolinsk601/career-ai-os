@@ -33,7 +33,14 @@ export async function POST(request: Request): Promise<Response> {
   try {
     user = await requireCurrentUser();
   } catch {
-    return Response.json({ error: "请先登录。" }, { status: 401 });
+    // 游客（未登录）不能上传附件：给前端明确的错误码用于引导登录。
+    return Response.json(
+      {
+        error: "登录后才能上传任务附件。游客模式的数据只存在本设备，无法保存文件。",
+        code: "LOGIN_REQUIRED",
+      },
+      { status: 401 },
+    );
   }
 
   // 每日配额：先查再解析，避免用户为超额的上传等到 OCR 跑完才被拒。

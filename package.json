@@ -9,7 +9,8 @@
     "lint": "eslint",
     "test": "node --test \"tests/**/*.test.mjs\" \"src/**/*.test.ts\"",
     "test:roadmap": "node --test tests/growth-roadmap-planning.test.mjs",
-    "ocr:lang": "node scripts/download-tessdata.mjs"
+    "ocr:lang": "node scripts/download-tessdata.mjs",
+    "attachments:purge": "node scripts/purge-expired-attachments.mjs"
   },
   "engines": {
     "node": ">=22.6.0"

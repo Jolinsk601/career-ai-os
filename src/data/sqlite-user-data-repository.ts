@@ -742,6 +742,56 @@ export class SqliteUserDataRepository implements UserDataRepository {
       .run(bucket, subject);
   }
 
+  async listTaskAttachments(userId: string): Promise<TaskAttachmentRecord[]> {
+    const rows = this.database
+      .prepare(
+        `SELECT * FROM task_attachments WHERE user_id = ? ORDER BY created_at DESC`,
+      )
+      .all(userId) as Array<Record<string, unknown>>;
+    return rows.map((row) => ({
+      id: String(row.id),
+      userId: String(row.user_id),
+      fileName: String(row.file_name),
+      mimeType: String(row.mime_type),
+      sizeBytes: Number(row.size_bytes),
+      storagePath: String(row.storage_path),
+      extractedText: String(row.extracted_text ?? ""),
+      parseStatus: row.parse_status as TaskAttachmentRecord["parseStatus"],
+      createdAt: String(row.created_at),
+    }));
+  }
+
+  async listExpiredTaskAttachments(
+    cutoffIso: string,
+    limit = 500,
+  ): Promise<
+    Array<Pick<TaskAttachmentRecord, "id" | "userId" | "storagePath" | "createdAt">>
+  > {
+    const rows = this.database
+      .prepare(
+        `SELECT id, user_id, storage_path, created_at FROM task_attachments
+         WHERE created_at < ? ORDER BY created_at ASC LIMIT ?`,
+      )
+      .all(cutoffIso, limit) as Array<{
+      id: string;
+      user_id: string;
+      storage_path: string;
+      created_at: string;
+    }>;
+    return rows.map((row) => ({
+      id: row.id,
+      userId: row.user_id,
+      storagePath: row.storage_path,
+      createdAt: row.created_at,
+    }));
+  }
+
+  async deleteTaskAttachment(attachmentId: string): Promise<void> {
+    this.database
+      .prepare("DELETE FROM task_attachments WHERE id = ?")
+      .run(attachmentId);
+  }
+
   async summarizeTaskAttachmentsSince(
     userId: string,
     sinceIso: string,

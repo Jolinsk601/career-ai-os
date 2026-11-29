@@ -10,11 +10,11 @@ import type {
   AIUsageTokenCount,
 } from "@/types/ai-usage";
 
-// 默认值已按用户拍板口径更新：登录 30 次/天，游客 3 次/天。
+// 默认值：登录 50 次/天、50 万 token/天，游客 3 次/天（用户 2026-11-29 拍板）。
 const GUEST_DAILY_LIMIT = 3;
-const USER_DAILY_LIMIT = 30;
+const USER_DAILY_LIMIT = 50;
 const GUEST_DAILY_TOKEN_LIMIT = 120_000;
-const USER_DAILY_TOKEN_LIMIT = 300_000;
+const USER_DAILY_TOKEN_LIMIT = 500_000;
 const CHINA_TIME_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 export type AIUsageErrorCode =

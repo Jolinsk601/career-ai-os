@@ -84,6 +84,14 @@ export interface UserDataRepository {
     userId: string,
     attachmentId: string,
   ): Promise<TaskAttachmentRecord | null>;
+  /** 用户的全部附件元数据（导出用，不含文件内容）。 */
+  listTaskAttachments(userId: string): Promise<TaskAttachmentRecord[]>;
+  /** 全局查询超过保留期的附件（清理脚本用）。 */
+  listExpiredTaskAttachments(
+    cutoffIso: string,
+    limit?: number,
+  ): Promise<Array<Pick<TaskAttachmentRecord, "id" | "userId" | "storagePath" | "createdAt">>>;
+  deleteTaskAttachment(attachmentId: string): Promise<void>;
   /** 统计某个时间点之后的附件数量与总大小，用于每日配额。 */
   summarizeTaskAttachmentsSince(
     userId: string,
