@@ -896,6 +896,15 @@ function DailyTasksContent({
   );
 }
 
+/** 只提示即将到期/已到期的附件，正常附件不占版位。 */
+function taskExpiryWarnings(task: DailyTask): TaskSubmissionArtifact[] {
+  return (task.feedback?.artifacts ?? []).filter(
+    (artifact) =>
+      artifact.expiryStatus === "expiring_soon" ||
+      artifact.expiryStatus === "expired",
+  );
+}
+
 function TaskCard({
   task,
   index,
@@ -974,6 +983,10 @@ function TaskCard({
       const payload = (await response.json().catch(() => null)) as {
         artifact?: TaskSubmissionArtifact;
         parseStatus?: "parsed" | "empty" | "failed";
+        expiresAt?: string;
+        daysUntilExpiry?: number;
+        expiryStatus?: "active" | "expiring_soon" | "expired";
+        expiryMessage?: string | null;
         message?: string;
         error?: string;
       } | null;
@@ -989,6 +1002,14 @@ function TaskCard({
       uploaded.push({
         ...payload.artifact,
         evidenceLimited: payload.parseStatus !== "parsed",
+        ...(payload.expiresAt ? { expiresAt: payload.expiresAt } : {}),
+        ...(typeof payload.daysUntilExpiry === "number"
+          ? { daysUntilExpiry: payload.daysUntilExpiry }
+          : {}),
+        ...(payload.expiryStatus ? { expiryStatus: payload.expiryStatus } : {}),
+        ...(payload.expiryMessage !== undefined
+          ? { expiryMessage: payload.expiryMessage }
+          : {}),
       });
     }
     setUploadProgress(null);
@@ -1062,6 +1083,22 @@ function TaskCard({
             </div>
             <span className="shrink-0 rounded-xl bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600">预计 {task.estimatedTime}</span>
           </div>
+
+          {taskExpiryWarnings(task).length > 0 ? (
+            <section className="mt-5 rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs leading-6 text-amber-900" aria-label="附件到期提示">
+              <p className="font-semibold">附件到期提示</p>
+              <ul className="mt-1 space-y-1">
+                {taskExpiryWarnings(task).map((item, warningIndex) => (
+                  <li
+                    key={`${item.name}-${warningIndex}`}
+                    className={item.expiryStatus === "expired" ? "text-rose-700" : undefined}
+                  >
+                    · {item.name}：{item.expiryStatus === "expired" ? "已到期，无法下载。" : item.expiryMessage}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
 
           <div className="mt-5 grid gap-4 lg:grid-cols-2">
             <section className="rounded-2xl border border-slate-100 bg-slate-50/70 p-4">

@@ -34,6 +34,11 @@ export interface TaskSubmissionArtifact {
   content: string | null;
   /** 附件没能解析出文字：仍存档并参与提交，但评审只能把它当有限证据。 */
   evidenceLimited?: boolean;
+  /** 附件到期信息；上传响应里由服务端给出，旧附件可能没有。 */
+  expiresAt?: string;
+  daysUntilExpiry?: number;
+  expiryStatus?: "active" | "expiring_soon" | "expired";
+  expiryMessage?: string | null;
 }
 
 /** 用户对一次任务执行结果的结构化反馈。 */
