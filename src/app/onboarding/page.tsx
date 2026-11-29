@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { QuestionCard } from "@/components/onboarding/question-card";
 import { BackButton } from "@/components/back-button";
+import { DataPrivacyNote } from "@/components/data-privacy-note";
 import { useQuestionEngine } from "@/hooks/use-question-engine";
 import { saveUserProfile } from "@/lib/career-session-storage";
 import { profileAnalysisService } from "@/services/profile-analysis";
@@ -338,9 +339,10 @@ export default function OnboardingPage() {
                 </fieldset>
               </section>
 
-              <p className="mt-6 text-center text-[11px] leading-5 text-slate-400">
-                当前回答不会上传，完成后仅在当前浏览器会话中保存职业画像
-              </p>
+              <DataPrivacyNote
+                placement="onboarding"
+                className="mt-6 text-center text-[11px] leading-5 text-slate-500"
+              />
             </div>
           )}
         </div>

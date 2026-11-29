@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
+import { DataPrivacyNote } from "@/components/data-privacy-note";
 import { useUser } from "@/contexts/user-context";
+import { exportCareerWorkspace } from "@/lib/career-session-storage";
 import type { User } from "@/types/user-data";
 
 type AuthMode = "login" | "register";
@@ -36,6 +38,10 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [guestMerge, setGuestMerge] = useState<{
+    user: User;
+    accountHasProfile: boolean;
+  } | null>(null);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -54,12 +60,53 @@ export default function LoginPage() {
       if (!response.ok || !payload.user) {
         throw new Error(payload.error ?? "账号操作失败，请重试。");
       }
-      await completeAuthentication(payload.user);
+      const nextUser = payload.user;
+      const guestWorkspace = exportCareerWorkspace();
+
+      if (guestWorkspace.userProfile) {
+        // 有本次游客数据：先看账号里有没有进度，再让用户选择合并或丢弃（默认丢弃）。
+        let accountHasProfile = false;
+        try {
+          const workspaceResponse = await fetch("/api/user/workspace", {
+            cache: "no-store",
+          });
+          if (workspaceResponse.ok) {
+            const workspacePayload = (await workspaceResponse.json()) as {
+              workspace?: { userProfile?: unknown } | null;
+            };
+            accountHasProfile = Boolean(
+              workspacePayload.workspace?.userProfile,
+            );
+          }
+        } catch {
+          accountHasProfile = false;
+        }
+        setIsSubmitting(false);
+        setGuestMerge({ user: nextUser, accountHasProfile });
+        return;
+      }
+
+      await completeAuthentication(nextUser);
       router.replace(getSafeRedirectPath());
     } catch (submitError) {
       setError(
         submitError instanceof Error ? submitError.message : "账号操作失败。",
       );
+      setIsSubmitting(false);
+    }
+  };
+
+  const finishGuestMerge = async (policy: "merge" | "discard") => {
+    if (!guestMerge) return;
+    setIsSubmitting(true);
+    try {
+      await completeAuthentication(guestMerge.user, {
+        guestDataPolicy: policy,
+      });
+      setGuestMerge(null);
+      router.replace(getSafeRedirectPath());
+    } catch {
+      setError("登录成功，但同步职业数据失败。本地数据还保留着，请重试。");
       setIsSubmitting(false);
     }
   };
@@ -153,10 +200,58 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <p className="mt-5 text-center text-xs leading-6 text-slate-400">
-          暂不登录也可以继续游客体验，数据只保存在当前浏览器会话。
-        </p>
+        <div className="mt-5 space-y-1 text-center">
+          <DataPrivacyNote placement="authForm" className="text-xs leading-6 text-slate-500" />
+          <DataPrivacyNote placement="authGuestEntry" className="text-xs leading-6 text-slate-400" />
+        </div>
       </section>
+
+      {guestMerge ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-5 py-8 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="guest-merge-title"
+        >
+          <div className="w-full max-w-md rounded-[1.75rem] border border-white bg-white p-6 shadow-2xl">
+            <h2 id="guest-merge-title" className="text-lg font-semibold tracking-tight">
+              本次游客数据怎么处理？
+            </h2>
+            {guestMerge.accountHasProfile ? (
+              <p className="mt-3 text-sm leading-6 text-slate-500">
+                你的账号里已经有职业画像和进度。本次游客数据不会覆盖它，只能丢弃。
+              </p>
+            ) : (
+              <p className="mt-3 text-sm leading-6 text-slate-500">
+                可以合并到账号里继续使用，也可以丢弃、从账号现有进度开始。
+                默认不合并，避免把游客数据静默上传。
+              </p>
+            )}
+            <div className="mt-6 flex flex-col gap-2">
+              {guestMerge.accountHasProfile ? null : (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => void finishGuestMerge("merge")}
+                  className="inline-flex h-11 items-center justify-center rounded-xl border border-slate-200 px-5 text-sm font-semibold text-slate-700 disabled:opacity-50"
+                >
+                  合并到我的账号
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => void finishGuestMerge("discard")}
+                className="inline-flex h-11 items-center justify-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white disabled:opacity-50"
+              >
+                {guestMerge.accountHasProfile
+                  ? "丢弃游客数据并进入账号"
+                  : "丢弃本次游客数据（推荐）"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }

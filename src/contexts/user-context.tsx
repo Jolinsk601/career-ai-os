@@ -29,7 +29,16 @@ interface UserContextValue extends AuthSessionState {
   isSaving: boolean;
   /** 多端/多标签页写入冲突后的提示；前端可展示“已同步最新进度”。 */
   syncNotice: string | null;
-  completeAuthentication(user: User): Promise<void>;
+  /**
+   * 登录完成后的本地数据处理策略：
+   * - merge：账号没有画像时，把本次游客数据合并到账号；
+   * - discard：不合并，账号没有画像时清空本地游客数据。
+   * 账号已有画像时，任何策略都不会用游客数据覆盖它。
+   */
+  completeAuthentication(
+    user: User,
+    options?: { guestDataPolicy?: "merge" | "discard" },
+  ): Promise<void>;
   logout(): Promise<void>;
   saveNow(): Promise<void>;
 }
@@ -93,14 +102,18 @@ export function UserProvider({ children }: { children: ReactNode }) {
   const conflictStreakRef = useRef(0);
   const syncPausedUntilRef = useRef(0);
 
-  const hydrateAuthenticatedUser = useCallback(async (nextUser: User) => {
+  const hydrateAuthenticatedUser = useCallback(async (
+    nextUser: User,
+    guestDataPolicy: "merge" | "discard" = "merge",
+  ) => {
     try {
       const localWorkspace = exportCareerWorkspace();
       const remote = await fetchWorkspace();
       revisionRef.current = remote.revision;
       if (remote.workspace?.userProfile) {
+        // 账号已有进度：永远以账号为准，不覆盖。
         importCareerWorkspace(remote.workspace);
-      } else if (localWorkspace.userProfile) {
+      } else if (localWorkspace.userProfile && guestDataPolicy === "merge") {
         try {
           const saved = await persistWorkspace(localWorkspace, remote.revision);
           if (saved.revision !== null) revisionRef.current = saved.revision;
@@ -110,6 +123,9 @@ export function UserProvider({ children }: { children: ReactNode }) {
         }
       } else if (remote.workspace) {
         importCareerWorkspace(remote.workspace);
+      } else if (guestDataPolicy === "discard") {
+        // 用户选择丢弃本次游客数据：清空本地，按新账号开始。
+        clearCareerWorkspace();
       }
     } catch {
       setSyncNotice("暂时无法读取账号里的职业成长档案，已先使用本机数据。");
@@ -121,10 +137,16 @@ export function UserProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const completeAuthentication = useCallback(
-    async (nextUser: User) => {
+    async (
+      nextUser: User,
+      options?: { guestDataPolicy?: "merge" | "discard" },
+    ) => {
       setIsLoading(true);
       try {
-        await hydrateAuthenticatedUser(nextUser);
+        await hydrateAuthenticatedUser(
+          nextUser,
+          options?.guestDataPolicy ?? "merge",
+        );
       } finally {
         setIsLoading(false);
       }
@@ -192,11 +214,23 @@ export function UserProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     const initialize = async () => {
       try {
-        const response = await fetch("/api/auth/session", { cache: "no-store" });
-        const payload = (await response.json()) as { user?: User | null };
-        if (!cancelled && payload.user) {
+        // 会话接口偶发 5xx（例如开发环境重启窗口）时重试一次，再按游客处理。
+        let response = await fetch("/api/auth/session", { cache: "no-store" });
+        if (response.status >= 500) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          response = await fetch("/api/auth/session", { cache: "no-store" });
+        }
+        let payload: { user?: User | null } = {};
+        try {
+          payload = (await response.json()) as { user?: User | null };
+        } catch {
+          payload = {};
+        }
+        if (!cancelled && response.ok && payload.user) {
           await hydrateAuthenticatedUser(payload.user);
         }
+      } catch {
+        // 网络错误或响应损坏时按游客继续，不阻塞页面。
       } finally {
         if (!cancelled) setIsLoading(false);
       }

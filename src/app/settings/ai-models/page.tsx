@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { BackButton } from "@/components/back-button";
+import { DataPrivacyNote } from "@/components/data-privacy-note";
 import { withRequireAuth } from "@/components/require-auth";
 
 interface ProviderModel {
@@ -135,6 +136,10 @@ function AiModelsSettingsPage() {
             切换只影响之后的调用，已有结论不会自动重算；能力 Gap、优先级、路线周期与能力等级由固定规则计算，不随模型变化。
             知识库检索固定使用阿里云百炼向量模型，不受这里的选择影响。
           </p>
+          <DataPrivacyNote
+            placement="modelSettings"
+            className="mt-2 max-w-3xl text-xs leading-6 text-slate-500"
+          />
         </section>
 
         {pageState.status === "loading" ? (
@@ -232,7 +237,85 @@ function SettingsContent({
           />
         ))}
       </div>
+
+      <ExportDataCard />
     </div>
+  );
+}
+
+function ExportDataCard() {
+  const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
+  const [error, setError] = useState<string | null>(null);
+
+  const downloadExport = async () => {
+    if (status === "loading") return;
+    setStatus("loading");
+    setError(null);
+    try {
+      const response = await fetch("/api/user/export", { cache: "no-store" });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => ({}))) as {
+          error?: string;
+          message?: string;
+        };
+        throw new Error(
+          payload.message ?? payload.error ?? `导出失败（${response.status}）。`,
+        );
+      }
+      const blob = await response.blob();
+      const disposition = response.headers.get("Content-Disposition") ?? "";
+      const matched = disposition.match(/filename="?([^";]+)"?/);
+      const fileName =
+        matched?.[1] ??
+        `career-os-export-${new Date().toISOString().slice(0, 10)}.json`;
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setStatus("success");
+    } catch (downloadError) {
+      setStatus("error");
+      setError(
+        downloadError instanceof Error
+          ? downloadError.message
+          : "导出失败，请稍后重试。",
+      );
+    }
+  };
+
+  return (
+    <section className="mt-6 rounded-[1.75rem] border border-white bg-white/85 p-5 shadow-[0_18px_45px_-30px_rgba(15,23,42,0.4)] backdrop-blur-xl sm:p-6" aria-labelledby="export-data-title">
+      <h2 id="export-data-title" className="text-base font-semibold">导出我的数据</h2>
+      <p className="mt-2 text-sm leading-7 text-slate-600">
+        下载一份 JSON，包含你的职业画像、目标岗位、能力结果、成长路线、任务与成长记录、附件清单。
+        不包含密码、登录会话和任何 API Key（明文、密文和后 4 位都不包含）。
+      </p>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => void downloadExport()}
+          disabled={status === "loading"}
+          className="inline-flex h-11 items-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white disabled:opacity-50"
+        >
+          {status === "loading" ? "正在生成导出文件…" : "导出我的数据"}
+        </button>
+        <span className="text-xs text-slate-500">
+          数据量较小时直接下载；附件到期后只导出清单。
+        </span>
+      </div>
+      <div className="mt-2 min-h-5" aria-live="polite">
+        {status === "success" ? (
+          <p className="text-xs font-medium text-emerald-700">导出文件已开始下载。</p>
+        ) : null}
+        {status === "error" && error ? (
+          <p className="text-xs font-medium text-rose-600" role="alert">{error}</p>
+        ) : null}
+      </div>
+    </section>
   );
 }
 

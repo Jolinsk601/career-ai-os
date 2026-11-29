@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { CareerHomeGate } from "@/components/career-home-gate";
+import { DataPrivacyNote } from "@/components/data-privacy-note";
 import { UserAccountEntry } from "@/components/user-account-entry";
 
 export default function Home() {
@@ -15,6 +16,9 @@ export default function Home() {
       </div>
 
       <div className="relative mx-auto flex w-full max-w-7xl flex-col px-6 py-6 sm:px-10 lg:px-12">
+        <div className="mt-4 rounded-2xl border border-white/80 bg-white/70 px-4 py-3 shadow-sm backdrop-blur-xl">
+          <DataPrivacyNote placement="home" className="text-xs leading-6 text-slate-600" />
+        </div>
         <header className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="relative flex size-10 items-center justify-center rounded-xl bg-slate-950 text-white shadow-lg shadow-slate-950/15">

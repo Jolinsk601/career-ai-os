@@ -26,6 +26,10 @@ import {
   saveResumeProfileDraft,
   saveUserProfile,
 } from "@/lib/career-session-storage";
+import {
+  RESUME_FILE_LIMITS,
+  validateResumeFile,
+} from "@/lib/resume-file";
 import { formatRoleNameForDisplay } from "@/lib/supported-career-goal";
 import { careerOsSyncService } from "@/services/career-os-sync-service";
 import {
@@ -354,8 +358,8 @@ function ResumeAnalysisProgress() {
   );
 }
 
-const acceptedResumeTypes =
-  ".pdf,.doc,.docx,.txt,image/*,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain";
+// 与后端共用 src/lib/resume-file.ts：简历只收 .docx / .pdf，≤10MB。
+const acceptedResumeTypes = RESUME_FILE_LIMITS.acceptedExtensions.join(",");
 
 function ResumeUploadPanel({
   onSaved,
@@ -367,7 +371,23 @@ function ResumeUploadPanel({
   const [error, setError] = useState<string | null>(null);
 
   const chooseFile = (event: ChangeEvent<HTMLInputElement>) => {
-    setResumeFile(event.target.files?.[0] ?? null);
+    const file = event.target.files?.[0] ?? null;
+    event.target.value = "";
+    if (!file) {
+      setResumeFile(null);
+      return;
+    }
+    const validation = validateResumeFile({
+      fileName: file.name,
+      mimeType: file.type,
+      size: file.size,
+    });
+    if (!validation.ok) {
+      setResumeFile(null);
+      setError(validation.message);
+      return;
+    }
+    setResumeFile(file);
     setResumeText("");
     setError(null);
   };
@@ -380,6 +400,17 @@ function ResumeUploadPanel({
     if (!resumeFile && !resumeText.trim()) {
       setError("请选择简历文件，或粘贴文本简历。");
       return;
+    }
+    if (resumeFile) {
+      const validation = validateResumeFile({
+        fileName: resumeFile.name,
+        mimeType: resumeFile.type,
+        size: resumeFile.size,
+      });
+      if (!validation.ok) {
+        setError(validation.message);
+        return;
+      }
     }
     const fileText =
       resumeFile &&
@@ -407,8 +438,11 @@ function ResumeUploadPanel({
         上传简历或粘贴经历文本，校准快速问卷生成的初始能力画像。
       </p>
       <form onSubmit={submitResume} className="mt-6">
+        <p className="mb-2 text-[11px] leading-5 text-slate-400">
+          支持 PDF 与 Word（.docx），单个文件 ≤ 10MB；扫描件 PDF 需要先转成可复制文字的版本。
+        </p>
         <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-5 py-4 text-sm text-slate-600">
-          <span>{resumeFile?.name ?? "选择 PDF、Word、图片或 TXT 简历"}</span>
+          <span>{resumeFile?.name ?? "选择 PDF 或 Word（.docx）简历"}</span>
           <span className="font-semibold text-blue-700">选择文件</span>
           <input type="file" accept={acceptedResumeTypes} onChange={chooseFile} className="sr-only" />
         </label>

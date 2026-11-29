@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useSyncExternalStore, type ReactNode } from "react";
+import { DataPrivacyNote } from "@/components/data-privacy-note";
 import { UserAccountEntry } from "@/components/user-account-entry";
 
 import {
@@ -223,6 +224,10 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
           </Link>
           <UserAccountEntry />
         </header>
+
+        <div className="mt-4 rounded-2xl border border-white/80 bg-white/70 px-4 py-3 shadow-sm backdrop-blur-xl">
+          <DataPrivacyNote placement="home" className="text-xs leading-6 text-slate-600" />
+        </div>
 
         {syncNotice ? (
           <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800" role="status">
