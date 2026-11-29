@@ -6,6 +6,7 @@ import type { AIUsagePrincipal } from "@/types/ai-usage";
 import {
   DEFAULT_PROVIDER_ID,
   PROVIDER_DEFINITIONS,
+  buildMissingProviderKeyMessage,
   getProviderDefinition,
   hasPlatformKey,
   isProviderId,
@@ -207,7 +208,7 @@ export const aiModelSettingsService = {
     }
     throw new AIUsageError(
       "PROVIDER_KEY_MISSING",
-      `还没有配置 ${provider.label} 的 API Key，请在模型设置里填写。`,
+      buildMissingProviderKeyMessage(provider),
     );
   },
 
@@ -265,7 +266,7 @@ export const aiModelSettingsService = {
     // 用 AIUsageError 抛出：各 AI 路由已经统一拦它，不会静默回退到 mock 结果。
     throw new AIUsageError(
       "PROVIDER_KEY_MISSING",
-      `还没有配置 ${provider.label} 的 API Key，请在模型设置里填写，或临时改用 DeepSeek。`,
+      buildMissingProviderKeyMessage(provider),
     );
   },
 };

@@ -153,6 +153,24 @@ export function isValidModelId(model: string): boolean {
   return /^[A-Za-z0-9._:\/-]{1,120}$/.test(model.trim());
 }
 
+/**
+ * 缺少 API Key 时的提示文案。
+ *
+ * 注意（BUG-COPY-01）：只有“缺的不是默认供应商”时才建议改用默认供应商；
+ * 如果缺的就是默认供应商（DeepSeek），再说“改用 DeepSeek”就是自指、不可执行。
+ */
+export function buildMissingProviderKeyMessage(
+  provider: Pick<ProviderDefinition, "id" | "label">,
+  defaultProviderId: ProviderId = DEFAULT_PROVIDER_ID,
+): string {
+  if (provider.id === defaultProviderId) {
+    return `还没有配置「${provider.label}」的 API Key，请到模型设置填写你的 ${provider.label} Key，或联系管理员配置平台 Key。`;
+  }
+  const fallbackLabel =
+    getProviderDefinition(defaultProviderId)?.label ?? "默认模型";
+  return `还没有配置「${provider.label}」的 API Key，请在模型设置里填写，或临时改用 ${fallbackLabel}。`;
+}
+
 /** 平台是否提供了该供应商的 Key（决定用户是否必须自填）。 */
 export function hasPlatformKey(provider: ProviderDefinition): boolean {
   if (!provider.platformKeyEnv) return false;
