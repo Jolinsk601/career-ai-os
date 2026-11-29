@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useSyncExternalStore } from "react";
 
+import { AttachmentExpiryList } from "@/components/attachment-expiry-list";
 import { BackButton } from "@/components/back-button";
 import { isCareerGapAnalysisCurrent } from "@/lib/career-gap-context";
 import {
@@ -123,11 +124,14 @@ export default function CareerAssetsPage() {
             action="开始职业探索"
           />
         ) : (
-          <CareerAssetsContent
-            targetRole={pageState.targetRole}
-            assets={pageState.assets}
-            abilityIdByName={pageState.abilityIdByName}
-          />
+          <>
+            <AttachmentExpiryList className="mt-6" />
+            <CareerAssetsContent
+              targetRole={pageState.targetRole}
+              assets={pageState.assets}
+              abilityIdByName={pageState.abilityIdByName}
+            />
+          </>
         )}
       </div>
     </main>
