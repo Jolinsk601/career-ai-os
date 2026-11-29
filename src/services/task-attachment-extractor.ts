@@ -5,6 +5,10 @@ import { createWorker } from "tesseract.js";
 import WordExtractor from "word-extractor";
 
 import { truncateExtractedText } from "@/lib/task-attachment";
+import {
+  OcrLanguageMissingError,
+  assertOcrLanguages,
+} from "@/lib/ocr-language";
 
 export interface TaskAttachmentExtractionInput {
   fileName: string;
@@ -25,10 +29,13 @@ async function extractDocText(buffer: Buffer): Promise<string> {
 }
 
 async function extractImageText(buffer: Buffer): Promise<string> {
-  // tesseract 语言包（chi_sim 约 20MB）首次使用需下载，必须持久缓存，
-  // 否则每次容器重建都会重新下载、上传响应从秒级变成分钟级。
+  // 语言包必须本地就绪：缺失时立刻抛错，不能交给 tesseract 去联网下载
+  // （下载失败会一直挂到超时，实测 45 秒，BUG-INT-02）。
+  const languageState = assertOcrLanguages();
   const cachePath = process.env.CAREER_OS_TESSERACT_CACHE ?? ".data/tesseract";
-  const worker = await createWorker(["chi_sim", "eng"], undefined, {
+  const worker = await createWorker([...languageState.languages], undefined, {
+    langPath: languageState.langPath,
+    gzip: languageState.gzip,
     cachePath,
   });
   try {
@@ -87,6 +94,7 @@ export async function extractTaskAttachmentText(
       parseStatus: truncated.length > 0 ? "parsed" : "empty",
     };
   } catch (error) {
+    if (error instanceof OcrLanguageMissingError) throw error;
     console.warn("[TaskAttachment] 附件解析失败", input.fileName, error);
     return { text: "", parseStatus: "failed" };
   }

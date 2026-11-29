@@ -26,7 +26,7 @@ function errorResponse(error: unknown): Response {
 export async function GET(): Promise<Response> {
   try {
     const user = await requireCurrentUser();
-    return Response.json(aiModelSettingsService.getView(user.id));
+    return Response.json(await aiModelSettingsService.getView(user.id));
   } catch (error) {
     if (error instanceof Error && error.message === "UNAUTHORIZED") {
       return Response.json({ error: "请先登录。" }, { status: 401 });
@@ -53,8 +53,8 @@ export async function PUT(request: Request): Promise<Response> {
   try {
     const providerId = typeof body.providerId === "string" ? body.providerId : "";
     const model = typeof body.model === "string" ? body.model : "";
-    aiModelSettingsService.saveSelection(user.id, providerId, model);
-    return Response.json(aiModelSettingsService.getView(user.id));
+    await aiModelSettingsService.saveSelection(user.id, providerId, model);
+    return Response.json(await aiModelSettingsService.getView(user.id));
   } catch (error) {
     return errorResponse(error);
   }

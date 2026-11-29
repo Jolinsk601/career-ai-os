@@ -10,12 +10,16 @@ import {
   validateTaskAttachment,
 } from "@/lib/task-attachment";
 import { startOfDayInChina } from "@/lib/time-window";
+import {
+  OcrLanguageMissingError,
+  inspectOcrLanguages,
+} from "@/lib/ocr-language";
 import { extractTaskAttachmentText } from "@/services/task-attachment-extractor";
 import {
   deleteStoredAttachmentQuietly,
   storeTaskAttachment,
 } from "@/services/task-attachment-store";
-import { userDataRepository as repository } from "@/data/sqlite-user-data-repository";
+import { userDataRepository as repository } from "@/data/repository";
 
 export const runtime = "nodejs";
 /** OCR 与 Word 解析都在这里同步完成，给足执行时间。 */
@@ -33,7 +37,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   // 每日配额：先查再解析，避免用户为超额的上传等到 OCR 跑完才被拒。
-  const usage = repository.summarizeTaskAttachmentsSince(
+  const usage = await repository.summarizeTaskAttachmentsSince(
     user.id,
     startOfDayInChina(),
   );
@@ -104,6 +108,17 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   if (validation.kind === "image") {
+    // 先查语言包再读图：缺失时立刻返回，别让用户等 45 秒超时。
+    const ocr = inspectOcrLanguages();
+    if (!ocr.available) {
+      return Response.json(
+        {
+          error: `图片文字识别暂不可用：缺少 OCR 语言包（${ocr.missing.join("、")}）。请联系管理员运行 npm run ocr:lang 预置，或先改用文字提交。`,
+          code: "OCR_LANG_MISSING",
+        },
+        { status: 503 },
+      );
+    }
     const dimensions = readImageDimensions(buffer);
     if (dimensions.status === "invalid") {
       return Response.json(
@@ -131,11 +146,22 @@ export async function POST(request: Request): Promise<Response> {
     }
   }
 
-  const extraction = await extractTaskAttachmentText({
-    fileName: file.name,
-    mimeType: file.type,
-    buffer,
-  });
+  let extraction;
+  try {
+    extraction = await extractTaskAttachmentText({
+      fileName: file.name,
+      mimeType: file.type,
+      buffer,
+    });
+  } catch (error) {
+    if (error instanceof OcrLanguageMissingError) {
+      return Response.json(
+        { error: error.message, code: "OCR_LANG_MISSING" },
+        { status: 503 },
+      );
+    }
+    throw error;
+  }
 
   const stored = storeTaskAttachment({
     userId: user.id,
@@ -147,7 +173,7 @@ export async function POST(request: Request): Promise<Response> {
     parseStatus: extraction.parseStatus,
   });
   try {
-    repository.insertTaskAttachment(stored.record);
+    await repository.insertTaskAttachment(stored.record);
   } catch (error) {
     // 入库失败要删掉刚写的文件，否则每次失败都留一份孤儿文件。
     deleteStoredAttachmentQuietly(stored.record.storagePath);

@@ -99,7 +99,7 @@ export class AIGateway {
     feature: AIUsageFeature,
     operation: () => Promise<T>,
   ): Promise<T> {
-    const runtime = aiModelSettingsService.resolveRuntime(principal);
+    const runtime = await aiModelSettingsService.resolveRuntime(principal);
     const resolvedPrincipal: AIUsagePrincipal = {
       ...principal,
       keySource: runtime.keySource,
@@ -107,13 +107,13 @@ export class AIGateway {
 
     let reservation: AIUsageReservation | null = null;
     if (runtime.keySource === "user") {
-      const gate = rateLimitService.checkUserKeyAiCall(resolvedPrincipal.id);
+      const gate = await rateLimitService.checkUserKeyAiCall(resolvedPrincipal.id);
       if (!gate.allowed) {
         throw new AIUsageError("DAILY_LIMIT_REACHED", gate.message);
       }
-      rateLimitService.recordUserKeyAiCall(resolvedPrincipal.id);
+      await rateLimitService.recordUserKeyAiCall(resolvedPrincipal.id);
     } else {
-      reservation = aiUsageService.beginUsage(resolvedPrincipal, feature);
+      reservation = await aiUsageService.beginUsage(resolvedPrincipal, feature);
     }
 
     const context: AIGatewayContext = {
@@ -129,12 +129,12 @@ export class AIGateway {
     try {
       const result = await gatewayStorage.run(context, operation);
       if (reservation) {
-        aiUsageService.recordUsage(reservation.recordId, "succeeded", context.usage);
+        await aiUsageService.recordUsage(reservation.recordId, "succeeded", context.usage);
       }
       return result;
     } catch (error) {
       if (reservation) {
-        aiUsageService.recordUsage(reservation.recordId, "failed", context.usage);
+        await aiUsageService.recordUsage(reservation.recordId, "failed", context.usage);
       }
       throw error;
     }

@@ -1,4 +1,4 @@
-import { userDataRepository } from "@/data/sqlite-user-data-repository";
+import { userDataRepository } from "@/data/repository";
 import { requireCurrentUser } from "@/lib/auth";
 import { validateCareerGoalTransition } from "@/lib/career-goal-guard";
 import type { CareerWorkspaceSnapshot } from "@/types/user-data";
@@ -29,7 +29,7 @@ function readRevision(value: unknown): number | null {
 export async function GET(): Promise<Response> {
   try {
     const user = await requireCurrentUser();
-    const record = userDataRepository.loadWorkspaceRecord(user.id);
+    const record = await userDataRepository.loadWorkspaceRecord(user.id);
     return Response.json({
       workspace: record?.workspace ?? null,
       revision: record?.revision ?? 0,
@@ -48,7 +48,7 @@ export async function PUT(request: Request): Promise<Response> {
     }
 
     // 岗位模型校验放在 API 层：只修 UI 无法阻止直接调用接口创建不支持岗位的正式目标。
-    const previous = userDataRepository.loadWorkspaceRecord(user.id);
+    const previous = await userDataRepository.loadWorkspaceRecord(user.id);
     const goalGuard = validateCareerGoalTransition(
       previous?.workspace ?? null,
       body.workspace,
@@ -61,7 +61,7 @@ export async function PUT(request: Request): Promise<Response> {
     }
 
     const expectedRevision = readRevision(body.revision);
-    const result = userDataRepository.saveWorkspace(
+    const result = await userDataRepository.saveWorkspace(
       user.id,
       body.workspace,
       expectedRevision,

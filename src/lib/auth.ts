@@ -9,7 +9,7 @@ import {
 
 import { cookies } from "next/headers";
 
-import { userDataRepository } from "@/data/sqlite-user-data-repository";
+import { userDataRepository } from "@/data/repository";
 import type { User } from "@/types/user-data";
 
 const SESSION_COOKIE = "career_os_session";
@@ -68,7 +68,7 @@ export async function createUserSession(userId: string): Promise<void> {
 export async function getCurrentUser(): Promise<User | null> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  return userDataRepository.findUserBySessionToken(
+  return await userDataRepository.findUserBySessionToken(
     hashSessionToken(token),
     new Date().toISOString(),
   );
@@ -83,6 +83,6 @@ export async function requireCurrentUser(): Promise<User> {
 export async function deleteCurrentSession(): Promise<void> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
-  if (token) userDataRepository.deleteSession(hashSessionToken(token));
+  if (token) await userDataRepository.deleteSession(hashSessionToken(token));
   cookieStore.delete(SESSION_COOKIE);
 }

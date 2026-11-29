@@ -5,6 +5,8 @@ import { PDFParse } from "pdf-parse";
 import { createWorker } from "tesseract.js";
 import WordExtractor from "word-extractor";
 
+import { assertOcrLanguages } from "@/lib/ocr-language";
+
 const MAX_RESUME_BYTES = 10 * 1024 * 1024;
 const MAX_RESUME_TEXT_LENGTH = 60_000;
 
@@ -45,9 +47,14 @@ async function extractPdfText(buffer: Buffer): Promise<string> {
 }
 
 async function extractImageText(buffer: Buffer): Promise<string> {
-  // 与任务产出附件共用同一份语言包缓存，避免容器重建后反复下载 chi_sim。
+  // 与任务产出附件共用同一份本地语言包；缺失时快速失败（不联网等超时）。
+  const languageState = assertOcrLanguages();
   const cachePath = process.env.CAREER_OS_TESSERACT_CACHE ?? ".data/tesseract";
-  const worker = await createWorker(["chi_sim", "eng"], undefined, { cachePath });
+  const worker = await createWorker([...languageState.languages], undefined, {
+    langPath: languageState.langPath,
+    gzip: languageState.gzip,
+    cachePath,
+  });
   try {
     return (await worker.recognize(buffer)).data.text;
   } finally {
