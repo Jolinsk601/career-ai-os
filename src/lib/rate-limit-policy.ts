@@ -40,11 +40,13 @@ export function loadRateLimitConfig(): RateLimitConfig {
     registerPerIpPerDay: readInt("RATE_LIMIT_REGISTER_IP_PER_DAY", 20),
     aiPlatformUserDailyCalls: readInt(
       "RATE_LIMIT_AI_USER_DAILY_CALLS",
-      30,
+      50,
     ),
+    // Token 上限按次数同比例放宽（30→50 次，300k→500k token），
+    // 避免“次数够但 token 不够”成为新的先到瓶颈。
     aiPlatformUserDailyTokens: readInt(
       "RATE_LIMIT_AI_USER_DAILY_TOKENS",
-      300_000,
+      500_000,
     ),
     aiPlatformGuestDailyCalls: readInt(
       "RATE_LIMIT_AI_GUEST_DAILY_CALLS",
