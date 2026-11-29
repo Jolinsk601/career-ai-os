@@ -1,4 +1,7 @@
-import { getAttachmentRetentionDays, isAttachmentExpired } from "@/lib/attachment-retention";
+import {
+  getAttachmentExpiry,
+  getAttachmentRetentionDays,
+} from "@/lib/attachment-retention";
 import type { TaskAttachmentRecord } from "@/data/user-data-repository";
 import type { CareerWorkspaceSnapshot, User } from "@/types/user-data";
 
@@ -18,6 +21,13 @@ export interface UserExportAttachment {
   sizeBytes: number;
   parseStatus: TaskAttachmentRecord["parseStatus"];
   createdAt: string;
+  /** 到期时间与“即将到期”状态（≤7 天提示）。 */
+  expiresAt: string;
+  daysUntilExpiry: number;
+  expiryStatus: "active" | "expiring_soon" | "expired";
+  /** 与 expiryStatus 一致的现成提示文案；正常时为 null。 */
+  expiryMessage: string | null;
+  /** 兼容字段：等价于 expiryStatus === "expired"。 */
   expired: boolean;
   downloadUrl: string;
 }
@@ -79,16 +89,23 @@ export function buildUserExport(input: {
     completedCapabilities: workspace?.completedCapabilities ?? [],
     targetRoleProfiles: workspace?.targetRoleProfiles ?? [],
     coachConversation: workspace?.careerCoachConversation ?? null,
-    attachments: input.attachments.map((attachment) => ({
-      attachmentId: attachment.id,
-      fileName: attachment.fileName,
-      mimeType: attachment.mimeType,
-      sizeBytes: attachment.sizeBytes,
-      parseStatus: attachment.parseStatus,
-      createdAt: attachment.createdAt,
-      expired: isAttachmentExpired(attachment.createdAt, now),
-      downloadUrl: `/api/daily-tasks/attachments/${attachment.id}`,
-    })),
+    attachments: input.attachments.map((attachment) => {
+      const expiry = getAttachmentExpiry(attachment.createdAt, now);
+      return {
+        attachmentId: attachment.id,
+        fileName: attachment.fileName,
+        mimeType: attachment.mimeType,
+        sizeBytes: attachment.sizeBytes,
+        parseStatus: attachment.parseStatus,
+        createdAt: attachment.createdAt,
+        expiresAt: expiry.expiresAt,
+        daysUntilExpiry: expiry.daysUntilExpiry,
+        expiryStatus: expiry.status,
+        expiryMessage: expiry.message,
+        expired: expiry.status === "expired",
+        downloadUrl: `/api/daily-tasks/attachments/${attachment.id}`,
+      };
+    }),
     excludedFields: [
       "passwordHash",
       "authSessions",
