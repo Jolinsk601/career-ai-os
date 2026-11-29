@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useSyncExternalStore } from "react";
 
 import { BackButton } from "@/components/back-button";
+import { ReassessmentPanel } from "@/components/reassessment-panel";
 import { withRequireAuth } from "@/components/require-auth";
 import { isCareerGapAnalysisCurrent } from "@/lib/career-gap-context";
 import {
@@ -88,7 +89,10 @@ function AbilityGrowthPage() {
             action="选择目标岗位"
           />
         ) : (
-          <AbilityGrowthContent abilityProfile={pageState.abilityProfile} />
+          <>
+            <ReassessmentPanel className="mt-6" />
+            <AbilityGrowthContent abilityProfile={pageState.abilityProfile} />
+          </>
         )}
       </div>
     </main>
