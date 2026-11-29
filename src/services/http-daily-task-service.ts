@@ -8,9 +8,11 @@ import type {
   TaskGenerationOptions,
 } from "@/types/task-agent";
 
-import { mockDailyTaskService, type DailyTaskService } from "./daily-task-service";
+import { AiClientError, readAiClientError } from "@/lib/ai-client-error";
 
-/** 浏览器侧适配器；API 不可用时回退到同阶段、Gap 约束的本地规则。 */
+import type { DailyTaskService } from "./daily-task-service";
+
+/** 浏览器侧适配器；接口失败时把错误交给页面，不再静默回退本地规则。 */
 export class HttpDailyTaskService implements DailyTaskService {
   async generateDailyTasks(
     context: TaskAgentContext,
@@ -24,17 +26,22 @@ export class HttpDailyTaskService implements DailyTaskService {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(request),
       });
-      if (!response.ok) {
-        throw new Error(`Daily Task API 请求失败（HTTP ${response.status}）。`);
-      }
+      if (!response.ok) throw await readAiClientError(response);
 
       const payload = parseDailyTaskGenerationResponse(
         (await response.json()) as unknown,
       );
-      if (!payload) throw new Error("Daily Task API 返回了无效数据。");
+      if (!payload) throw new Error("任务服务返回的数据无法识别，请稍后重试。");
       return payload;
-    } catch {
-      return mockDailyTaskService.generateDailyTasks(context, options);
+    } catch (error) {
+      // 429（额度/Key 缺失）必须让用户看到，不得静默改用本地任务。
+      if (error instanceof AiClientError) throw error;
+      if (error instanceof TypeError) {
+        throw new AiClientError("无法连接任务服务，请检查网络后重试。", {
+          code: "UNKNOWN",
+        });
+      }
+      throw error;
     }
   }
 }

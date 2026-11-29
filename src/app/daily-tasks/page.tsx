@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { BackButton } from "@/components/back-button";
 import { withRequireAuth } from "@/components/require-auth";
 import { useUser } from "@/contexts/user-context";
+import { describeAiError } from "@/lib/ai-client-error";
 import { isCareerGapAnalysisCurrent } from "@/lib/career-gap-context";
 import {
   TASK_ATTACHMENT_LIMITS,
@@ -16,12 +17,10 @@ import {
   isSupportedCareerGoal,
 } from "@/lib/supported-career-goal";
 import {
-  loadAbilityProgress,
+  captureCareerWorkspaceRaw,
   loadActiveTargetRoleProfile,
-  loadCareerAssets,
   loadCareerGapAnalysis,
   loadCareerProfileCalibration,
-  loadCompletedCapabilities,
   loadDailyTasks,
   loadGrowthRecord,
   loadGrowthRoadmap,
@@ -38,7 +37,7 @@ import {
   saveLearningPreference,
   saveTaskHistory,
   saveUserProfile,
-  replaceCareerAssets,
+  restoreCareerWorkspaceRaw,
 } from "@/lib/career-session-storage";
 import { abilityGrowthService } from "@/services/ability-growth";
 import { applyAbilityProgressToProfile } from "@/services/ability-growth-service";
@@ -97,7 +96,7 @@ type DailyTasksPageState =
   | { status: "roadmap-planning" }
   | { status: "roadmap-adjusting" }
   | { status: "roadmap-completed" }
-  | { status: "error" }
+  | { status: "error"; message?: string; needsModelSettings?: boolean }
   | ReadyState;
 
 type BusyAction = "more-tasks" | `feedback:${string}` | `replace:${string}`;
@@ -211,6 +210,7 @@ function DailyTasksPage() {
   const [busyAction, setBusyAction] = useState<BusyAction | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorNeedsSettings, setErrorNeedsSettings] = useState(false);
   const [feedbackResult, setFeedbackResult] = useState<FeedbackResultDisplay | null>(null);
 
   useEffect(() => {
@@ -310,12 +310,23 @@ function DailyTasksPage() {
           );
           tasks = result.tasks;
           saveDailyTasks(tasks);
+          if (result.source === "mock") {
+            setMessage(
+              "本次任务由兜底规则生成，非 AI 生成：内容仍按当前阶段与 Gap 约束生成，可以稍后重试以获取模型结果。",
+            );
+          }
         }
         saveLearningPreference(learningPreference);
         saveGrowthRecord(growthRecord);
         if (!isCancelled) setPageState({ ...baseState, tasks });
-      } catch {
-        if (!isCancelled) setPageState({ status: "error" });
+      } catch (error) {
+        if (isCancelled) return;
+        const guidance = describeAiError(error);
+        setPageState({
+          status: "error",
+          message: guidance.message,
+          needsModelSettings: guidance.needsModelSettings,
+        });
       }
     };
 
@@ -332,6 +343,7 @@ function DailyTasksPage() {
     setBusyAction(`replace:${taskId}`);
     setMessage(null);
     setErrorMessage(null);
+    setErrorNeedsSettings(false);
 
     try {
       const remainingTasks = pageState.tasks.filter(
@@ -375,9 +387,15 @@ function DailyTasksPage() {
       saveLearningPreference(learningPreference);
       saveDailyTasks(tasks);
       setPageState({ ...provisionalState, tasks });
-      setMessage("任务已更换。本次行为已记录，职业教练可在后续对话中了解原因。");
-    } catch {
-      setErrorMessage("换任务失败，原任务已保留，请稍后重试。");
+      setMessage(
+        result.source === "mock"
+          ? "任务已更换（本次由兜底规则生成，非 AI 生成）。本次行为已记录。"
+          : "任务已更换。本次行为已记录，职业教练可在后续对话中了解原因。",
+      );
+    } catch (error) {
+      const guidance = describeAiError(error);
+      setErrorNeedsSettings(guidance.needsModelSettings);
+      setErrorMessage(`换任务失败，原任务已保留。${guidance.message}`);
     } finally {
       setBusyAction(null);
     }
@@ -388,6 +406,7 @@ function DailyTasksPage() {
     setBusyAction("more-tasks");
     setMessage(null);
     setErrorMessage(null);
+    setErrorNeedsSettings(false);
     try {
       const result = await taskPlannerAgent.generateDailyTasks(
         buildContext(pageState),
@@ -402,9 +421,15 @@ function DailyTasksPage() {
       const tasks = [...pageState.tasks, ...result.tasks];
       saveDailyTasks(tasks);
       setPageState({ ...pageState, tasks });
-      setMessage("已获取更多任务。");
-    } catch {
-      setErrorMessage("获取更多任务失败，请稍后重试。");
+      setMessage(
+        result.source === "mock"
+          ? "已获取更多任务（本次由兜底规则生成，非 AI 生成）。"
+          : "已获取更多任务。",
+      );
+    } catch (error) {
+      const guidance = describeAiError(error);
+      setErrorNeedsSettings(guidance.needsModelSettings);
+      setErrorMessage(`获取更多任务失败。${guidance.message}`);
     } finally {
       setBusyAction(null);
     }
@@ -420,6 +445,7 @@ function DailyTasksPage() {
     setBusyAction(`feedback:${taskId}`);
     setMessage(null);
     setErrorMessage(null);
+    setErrorNeedsSettings(false);
     setFeedbackResult(null);
 
     try {
@@ -429,6 +455,14 @@ function DailyTasksPage() {
         originalTask,
         feedback,
       );
+      // 兜底规则（mock）不是 AI 评审：只提示，不判定通过、不写证据、不改任务状态。
+      if (analysis.source === "mock") {
+        setErrorNeedsSettings(true);
+        setErrorMessage(
+          "本次结果由兜底规则生成，非 AI 评审：不会判定任务通过，也不会写入能力证据。请到模型设置检查 API Key 或平台额度后重新提交。",
+        );
+        return false;
+      }
       const completedNow = analysis.completionAssessment === "completed";
       const updatedTask: DailyTask = {
         ...originalTask,
@@ -523,17 +557,9 @@ function DailyTasksPage() {
         : pageState.roadmap;
       const stageChanged = roadmap.currentStage !== pageState.roadmap.currentStage;
 
-      // 先快照，任一写入失败就回滚，避免任务被当成已完成；
-      // 写入顺序上，任务状态与画像（完成语义）放在最后。
-      const previousTasks = loadDailyTasks();
-      const previousTaskHistory = loadTaskHistory();
-      const previousLearningPreference = loadLearningPreference();
-      const previousGrowthRecord = loadGrowthRecord();
-      const previousAbilityProgress = loadAbilityProgress();
-      const previousCareerAssets = loadCareerAssets();
-      const previousProfile = loadUserProfile();
-      const previousRoadmap = loadGrowthRoadmap();
-      const previousCompletedCapabilities = loadCompletedCapabilities();
+      // 写入前按原始字节快照整个工作区；任一写入失败就按快照恢复。
+      // 逐键恢复、单键失败不影响其它键，避免回滚过程本身把已有数据清空。
+      const rawSnapshot = captureCareerWorkspaceRaw();
 
       try {
         saveTaskHistory(taskHistory);
@@ -548,17 +574,7 @@ function DailyTasksPage() {
         saveUserProfile(profile);
         saveDailyTasks(stageChanged ? [] : tasks);
       } catch (persistError) {
-        saveDailyTasks(previousTasks ?? []);
-        saveTaskHistory(previousTaskHistory);
-        if (previousLearningPreference) {
-          saveLearningPreference(previousLearningPreference);
-        }
-        if (previousGrowthRecord) saveGrowthRecord(previousGrowthRecord);
-        saveAbilityProgress(previousAbilityProgress ?? []);
-        replaceCareerAssets(previousCareerAssets);
-        if (previousProfile) saveUserProfile(previousProfile);
-        if (previousRoadmap) saveGrowthRoadmap(previousRoadmap);
-        saveCompletedCapabilities(previousCompletedCapabilities);
+        restoreCareerWorkspaceRaw(rawSnapshot);
         throw persistError;
       }
       // 只有本地写入全部成功后才展示评审结果，避免“提交失败却显示任务完成”。
@@ -589,8 +605,10 @@ function DailyTasksPage() {
           : "成果已提交，任务状态与成长记录已更新。",
       );
       return true;
-    } catch {
-      setErrorMessage("成果提交失败，任务状态未更新，请稍后重试。");
+    } catch (error) {
+      const guidance = describeAiError(error);
+      setErrorNeedsSettings(guidance.needsModelSettings);
+      setErrorMessage(`成果提交失败，任务状态未更新。${guidance.message}`);
       return false;
     } finally {
       setBusyAction(null);
@@ -633,13 +651,30 @@ function DailyTasksPage() {
         ) : pageState.status === "roadmap-completed" ? (
           <CenteredMessage title="成长路线已完成" description="当前路线已转为只读。你可以返回成长路线查看最终状态。" href="/growth-roadmap" action="查看成长路线" />
         ) : pageState.status === "error" ? (
-          <CenteredMessage title="今日任务生成失败" description="当前数据暂时无法形成任务规划。" href="/growth-roadmap" action="返回成长路线" />
+          pageState.needsModelSettings ? (
+            <CenteredMessage
+              title="AI 服务暂时不可用"
+              description={pageState.message ?? "当前没有可用的模型或平台额度。"}
+              href="/settings/ai-models"
+              action="去模型设置"
+              secondaryHref="/growth-roadmap"
+              secondaryAction="返回成长路线"
+            />
+          ) : (
+            <CenteredMessage
+              title="今日任务生成失败"
+              description={pageState.message ?? "当前数据暂时无法形成任务规划。"}
+              href="/growth-roadmap"
+              action="返回成长路线"
+            />
+          )
         ) : (
           <DailyTasksContent
             state={pageState}
             busyAction={busyAction}
             message={message}
             errorMessage={errorMessage}
+            errorNeedsSettings={errorNeedsSettings}
             feedbackResult={feedbackResult}
             onFeedback={submitFeedback}
             onReplace={replaceTask}
@@ -658,12 +693,16 @@ function CenteredMessage({
   description,
   href,
   action,
+  secondaryHref,
+  secondaryAction,
   loading = false,
 }: {
   title: string;
   description?: string;
   href?: string;
   action?: string;
+  secondaryHref?: string;
+  secondaryAction?: string;
   loading?: boolean;
 }) {
   return (
@@ -672,7 +711,10 @@ function CenteredMessage({
         {loading ? <span className="mx-auto block size-7 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600" /> : null}
         <h1 className={`${loading ? "mt-4 text-lg" : "text-2xl"} font-semibold`}>{title}</h1>
         {description ? <p className="mt-3 text-sm leading-7 text-slate-500">{description}</p> : null}
-        {href && action ? <Link href={href} className="mt-6 inline-flex h-11 items-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white">{action}</Link> : null}
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+          {href && action ? <Link href={href} className="inline-flex h-11 items-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white">{action}</Link> : null}
+          {secondaryHref && secondaryAction ? <Link href={secondaryHref} className="inline-flex h-11 items-center rounded-xl border border-slate-200 bg-white px-5 text-sm font-semibold text-slate-600">{secondaryAction}</Link> : null}
+        </div>
       </div>
     </section>
   );
@@ -683,6 +725,7 @@ function DailyTasksContent({
   busyAction,
   message,
   errorMessage,
+  errorNeedsSettings,
   feedbackResult,
   onFeedback,
   onReplace,
@@ -692,6 +735,7 @@ function DailyTasksContent({
   busyAction: BusyAction | null;
   message: string | null;
   errorMessage: string | null;
+  errorNeedsSettings: boolean;
   feedbackResult: FeedbackResultDisplay | null;
   onFeedback: (taskId: string, feedback: TaskFeedback) => Promise<boolean>;
   onReplace: (taskId: string) => void;
@@ -730,7 +774,19 @@ function DailyTasksContent({
       </section>
 
       {message ? <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm text-emerald-800" role="status">{message}</div> : null}
-      {errorMessage ? <div className="mt-5 rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-700" role="alert">{errorMessage}</div> : null}
+      {errorMessage ? (
+        <div className="mt-5 rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-700" role="alert">
+          <p>{errorMessage}</p>
+          {errorNeedsSettings ? (
+            <Link
+              href="/settings/ai-models"
+              className="mt-3 inline-flex h-9 items-center rounded-xl bg-slate-950 px-4 text-xs font-semibold text-white"
+            >
+              去模型设置填写 Key / 改用 DeepSeek
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
       {feedbackResult ? (
         <div
           className="mt-5 rounded-2xl border border-blue-200 bg-blue-50/70 px-5 py-4 text-sm text-blue-950"

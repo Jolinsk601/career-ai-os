@@ -1089,9 +1089,44 @@ export function loadCareerAssets(): CareerAsset[] {
   return readSessionValue<CareerAsset[]>(storageKeys.careerAssets) ?? [];
 }
 
-/** 整体覆盖职业资产；用于任务提交失败时回滚已写入的资产。 */
-export function replaceCareerAssets(assets: CareerAsset[]): void {
-  writeSessionValue(storageKeys.careerAssets, assets);
+/**
+ * 原样快照工作区在 sessionStorage 里的字节。
+ * 用于“多键写入中途失败”的回滚：按原始字符串恢复，不重建数据、不丢键。
+ */
+export function captureCareerWorkspaceRaw(): Record<string, string | null> {
+  const snapshot: Record<string, string | null> = {};
+  if (typeof window === "undefined") return snapshot;
+  for (const key of Object.values(storageKeys)) {
+    snapshot[key] = window.sessionStorage.getItem(key);
+  }
+  return snapshot;
+}
+
+/**
+ * 按快照恢复工作区；每个键独立尝试，某个键写失败不影响其它键，
+ * 也绝不会因为一次失败把原本存在的键清空。
+ */
+export function restoreCareerWorkspaceRaw(
+  snapshot: Record<string, string | null>,
+): void {
+  if (typeof window === "undefined") return;
+  suppressWorkspaceChange = true;
+  try {
+    for (const [key, value] of Object.entries(snapshot)) {
+      try {
+        if (value === null) {
+          window.sessionStorage.removeItem(key);
+        } else {
+          window.sessionStorage.setItem(key, value);
+        }
+      } catch {
+        // 单个键恢复失败时保留原值，继续恢复其它键。
+      }
+    }
+  } finally {
+    suppressWorkspaceChange = false;
+  }
+  window.dispatchEvent(new Event(careerWorkspaceChangeEvent));
 }
 
 export function saveUnsupportedRoleRequest(
