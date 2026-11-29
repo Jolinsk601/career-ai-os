@@ -142,7 +142,7 @@ export default function LoginPage() {
         <p className="mt-3 text-sm leading-7 text-slate-500">
           {mode === "login"
             ? "重新进入时自动恢复职业画像、目标、路线和历史任务。"
-            : "注册后会自动保存并迁移当前游客体验产生的职业数据。"}
+            : "注册后，如果本设备有游客数据，会让你选择合并到账号或丢弃；默认丢弃。"}
         </p>
 
         <div className="mt-7 grid grid-cols-2 rounded-xl bg-slate-100 p-1">
