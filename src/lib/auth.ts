@@ -51,7 +51,8 @@ function hashSessionToken(token: string): string {
 export async function createUserSession(userId: string): Promise<void> {
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
-  userDataRepository.createSession(
+  // 必须 await：否则响应可能在 session 落库前返回，紧接着的请求会 401。
+  await userDataRepository.createSession(
     userId,
     hashSessionToken(token),
     expiresAt.toISOString(),
