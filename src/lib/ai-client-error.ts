@@ -81,13 +81,8 @@ export interface AiErrorGuidance {
 /** 把错误翻译成面向用户的中文提示；不暴露内部细节。 */
 export function describeAiError(error: unknown): AiErrorGuidance {
   if (!isAiClientError(error)) {
-    return {
-      message:
-        error instanceof Error
-          ? error.message
-          : "AI 服务暂时不可用，请稍后重试。",
-      needsModelSettings: false,
-    };
+    // 不把 DOMException、解析错误等内部信息直接展示给用户。
+    return { message: "操作失败，请稍后重试。", needsModelSettings: false };
   }
 
   const retryHint = error.retryAfterSeconds
