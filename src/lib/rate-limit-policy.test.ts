@@ -17,6 +17,7 @@ const config = {
   aiPlatformUserDailyCalls: 30,
   aiPlatformUserDailyTokens: 300_000,
   aiPlatformGuestDailyCalls: 3,
+  aiGuestPerIpPerHour: 30,
   aiUserKeyPerHour: 120,
   attachmentDailyFiles: 20,
   attachmentDailyBytes: 100 * 1024 * 1024,

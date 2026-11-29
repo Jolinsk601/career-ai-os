@@ -105,6 +105,17 @@ export class AIGateway {
       keySource: runtime.keySource,
     };
 
+    // 游客：先过 IP 维度防刷，再走 cookie 的每日额度（BUG-REAL-03）。
+    if (resolvedPrincipal.userType === "guest" && resolvedPrincipal.ip) {
+      const ipGate = await rateLimitService.checkGuestAiIp(
+        resolvedPrincipal.ip,
+      );
+      if (!ipGate.allowed) {
+        throw new AIUsageError("GUEST_IP_RATE_LIMITED", ipGate.message);
+      }
+      await rateLimitService.recordGuestAiIp(resolvedPrincipal.ip);
+    }
+
     let reservation: AIUsageReservation | null = null;
     if (runtime.keySource === "user") {
       const gate = await rateLimitService.checkUserKeyAiCall(resolvedPrincipal.id);
