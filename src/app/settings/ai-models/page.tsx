@@ -128,8 +128,8 @@ function AiModelsSettingsPage() {
           <p className="text-xs font-semibold tracking-[0.18em] text-blue-600">MODEL SETTINGS</p>
           <h1 className="mt-3 text-3xl font-semibold tracking-[-0.035em] sm:text-4xl">模型设置</h1>
           <p className="mt-4 max-w-3xl text-sm leading-7 text-slate-600">
-            选择每次 AI 调用使用的供应商与模型。默认使用 DeepSeek 平台额度；
-            其他供应商需要填写你自己的 API Key。
+            选择每次 AI 调用使用的供应商与模型。有平台额度的供应商可以直接用；
+            没有平台额度的供应商需要填写你自己的 API Key。
           </p>
           <p className="mt-2 max-w-3xl text-xs leading-6 text-slate-500">
             切换只影响之后的调用，已有结论不会自动重算；能力 Gap、优先级、路线周期与能力等级由固定规则计算，不随模型变化。
@@ -208,7 +208,11 @@ function SettingsContent({
               : "尚未配置可用 Key"}
         </p>
         <p className="mt-2 text-xs leading-6 text-slate-500">
-          在本平台额度下：登录用户每天 30 次调用；填写自己的 Key 不占平台额度，只做防滥用限速。
+          {selectedProvider?.hasUserKey
+            ? "调用会使用你自己的 API Key，不占平台额度，只做防滥用限速。"
+            : selectedProvider?.platformAvailable
+              ? "调用使用平台额度：登录用户每天 30 次；填写自己的 Key 不占平台额度。"
+              : "当前供应商没有平台额度，需要先在下面填写你的 API Key 才能使用。"}
         </p>
       </section>
 
