@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { BackButton } from "@/components/back-button";
 import { DataPrivacyNote } from "@/components/data-privacy-note";
+import { ReassessmentPanel } from "@/components/reassessment-panel";
 import { withRequireAuth } from "@/components/require-auth";
 import { useUser } from "@/contexts/user-context";
 import { describeAiError } from "@/lib/ai-client-error";
@@ -204,7 +205,7 @@ function buildContext(state: ReadyState, activeTasks = state.tasks): TaskAgentCo
 }
 
 function DailyTasksPage() {
-  const { syncNotice, mode } = useUser();
+  const { syncNotice, mode, saveNow } = useUser();
   const isGuest = mode !== "authenticated";
   const [pageState, setPageState] = useState<DailyTasksPageState>({
     status: "loading",
@@ -215,6 +216,7 @@ function DailyTasksPage() {
   const [errorNeedsSettings, setErrorNeedsSettings] = useState(false);
   const [errorNeedsLogin, setErrorNeedsLogin] = useState(false);
   const [feedbackResult, setFeedbackResult] = useState<FeedbackResultDisplay | null>(null);
+  const [reassessmentRefreshToken, setReassessmentRefreshToken] = useState(0);
 
   useEffect(() => {
     let isCancelled = false;
@@ -608,6 +610,11 @@ function DailyTasksPage() {
           ? "成果已通过评估，并沉淀为一项职业资产。"
           : "成果已提交，任务状态与成长记录已更新。",
       );
+      // 先把最新任务状态同步到账号，再刷新复评状态：
+      // 最后一个阶段任务通过时，服务端会在 GET status 里当场完成自动复评。
+      void saveNow()
+        .catch(() => undefined)
+        .finally(() => setReassessmentRefreshToken((token) => token + 1));
       return true;
     } catch (error) {
       const guidance = describeAiError(error);
@@ -674,7 +681,12 @@ function DailyTasksPage() {
             />
           )
         ) : (
-          <DailyTasksContent
+          <>
+            <ReassessmentPanel
+              refreshToken={reassessmentRefreshToken}
+              className="mt-6"
+            />
+            <DailyTasksContent
             state={pageState}
             busyAction={busyAction}
             message={message}
@@ -685,8 +697,9 @@ function DailyTasksPage() {
             feedbackResult={feedbackResult}
             onFeedback={submitFeedback}
             onReplace={replaceTask}
-            onGetMoreTasks={getMoreTasks}
-          />
+              onGetMoreTasks={getMoreTasks}
+            />
+          </>
         )}
       </div>
     </main>

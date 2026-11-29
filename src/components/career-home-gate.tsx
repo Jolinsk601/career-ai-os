@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { DataPrivacyNote } from "@/components/data-privacy-note";
+import { ReassessmentPanel } from "@/components/reassessment-panel";
 import { UserAccountEntry } from "@/components/user-account-entry";
 
 import {
@@ -234,6 +235,8 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
             {syncNotice} 如果本机的最近操作没有出现在下面的进度里，请刷新页面后重新做一次。
           </div>
         ) : null}
+
+        <ReassessmentPanel className="mt-4" />
 
         <section className="pb-6 pt-5" aria-labelledby="dashboard-title">
           <div className="flex items-end justify-between gap-4">
