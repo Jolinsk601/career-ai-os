@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-import { userDataRepository } from "@/data/sqlite-user-data-repository";
+import { userDataRepository } from "@/data/repository";
 import { requireCurrentUser } from "@/lib/auth";
 import { isOwnedStoragePath } from "@/services/task-attachment-store";
 
@@ -18,7 +18,7 @@ export async function GET(
   }
 
   const { attachmentId } = await context.params;
-  const record = userDataRepository.findTaskAttachment(user.id, attachmentId);
+  const record = await userDataRepository.findTaskAttachment(user.id, attachmentId);
   if (!record || !isOwnedStoragePath(user.id, record.storagePath)) {
     return Response.json({ error: "附件不存在。" }, { status: 404 });
   }

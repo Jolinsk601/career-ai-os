@@ -1,6 +1,6 @@
 import "server-only";
 
-import { userDataRepository } from "@/data/sqlite-user-data-repository";
+import { userDataRepository } from "@/data/repository";
 import { AIUsageError } from "@/services/ai-usage-service";
 import type { AIUsagePrincipal } from "@/types/ai-usage";
 import {
@@ -93,12 +93,13 @@ export function resolveModelOrThrow(
 }
 
 export const aiModelSettingsService = {
-  getView(userId: string): ModelSettingsView {
-    const selection = userDataRepository.loadAiSettings(userId);
+  async getView(userId: string): Promise<ModelSettingsView> {
+    const selection = await userDataRepository.loadAiSettings(userId);
     const keys = new Map(
-      userDataRepository
-        .listProviderKeys(userId)
-        .map((item) => [item.providerId, item]),
+      (await userDataRepository.listProviderKeys(userId)).map((item) => [
+        item.providerId,
+        item,
+      ]),
     );
     const selectedProvider = selection?.providerId;
     const fallbackProvider =
@@ -128,13 +129,13 @@ export const aiModelSettingsService = {
     };
   },
 
-  saveSelection(userId: string, providerId: string, model: string): void {
+  async saveSelection(userId: string, providerId: string, model: string): Promise<void> {
     const provider = resolveProviderOrThrow(providerId);
     const validatedModel = resolveModelOrThrow(provider, model || provider.defaultModel);
-    userDataRepository.saveAiSettings(userId, provider.id, validatedModel);
+    await userDataRepository.saveAiSettings(userId, provider.id, validatedModel);
   },
 
-  saveKey(userId: string, providerId: string, apiKey: string): { keyLast4: string } {
+  async saveKey(userId: string, providerId: string, apiKey: string): Promise<{ keyLast4: string }> {
     const provider = resolveProviderOrThrow(providerId);
     if (!isSecretStorageConfigured()) {
       throw new ModelSettingsError(
@@ -145,7 +146,7 @@ export const aiModelSettingsService = {
     const validated = validateApiKeyFormat(apiKey);
     try {
       const encrypted = encryptSecret(validated);
-      userDataRepository.upsertProviderKey({
+      await userDataRepository.upsertProviderKey({
         userId,
         providerId: provider.id,
         encryptedKey: encrypted,
@@ -160,19 +161,19 @@ export const aiModelSettingsService = {
     }
   },
 
-  deleteKey(userId: string, providerId: string): void {
+  async deleteKey(userId: string, providerId: string): Promise<void> {
     const provider = resolveProviderOrThrow(providerId);
-    userDataRepository.deleteProviderKey(userId, provider.id);
+    await userDataRepository.deleteProviderKey(userId, provider.id);
   },
 
   /** 连通性测试专用：只解析指定供应商的 Key（用户 Key 优先，其次平台 Key）。 */
-  resolveRuntimeForProvider(
+  async resolveRuntimeForProvider(
     userId: string | null,
     providerId: string,
-  ): { provider: ProviderDefinition; model: string; apiKey: string; keySource: "platform" | "user" } {
+  ): Promise<{ provider: ProviderDefinition; model: string; apiKey: string; keySource: "platform" | "user" }> {
     const provider = resolveProviderOrThrow(providerId);
     const stored = userId
-      ? userDataRepository.getProviderKey(userId, provider.id)
+      ? await userDataRepository.getProviderKey(userId, provider.id)
       : null;
     if (stored) {
       let decrypted: string;
@@ -184,7 +185,9 @@ export const aiModelSettingsService = {
           "已保存的 API Key 无法解密（主密钥可能已更换），请重新填写。",
         );
       }
-      const selection = userId ? userDataRepository.loadAiSettings(userId) : null;
+      const selection = userId
+        ? await userDataRepository.loadAiSettings(userId)
+        : null;
       const model =
         selection && selection.providerId === provider.id
           ? resolveModelOrThrow(provider, selection.model)
@@ -213,16 +216,16 @@ export const aiModelSettingsService = {
    * 平台 Key 缺失且用户没填 Key 时抛 PROVIDER_KEY_MISSING，
    * 由路由层提示“去填写”，不做静默回退。
    */
-  resolveRuntime(principal: AIUsagePrincipal): {
+  async resolveRuntime(principal: AIUsagePrincipal): Promise<{
     provider: ProviderDefinition;
     model: string;
     apiKey: string;
     keySource: "platform" | "user";
-  } {
+  }> {
     const selection =
       principal.userType === "guest"
         ? null
-        : userDataRepository.loadAiSettings(principal.id);
+        : await userDataRepository.loadAiSettings(principal.id);
     const provider = selection
       ? resolveProviderOrThrow(selection.providerId)
       : getProviderDefinition(DEFAULT_PROVIDER_ID);
@@ -234,7 +237,10 @@ export const aiModelSettingsService = {
       : provider.defaultModel;
 
     if (principal.userType !== "guest") {
-      const stored = userDataRepository.getProviderKey(principal.id, provider.id);
+      const stored = await userDataRepository.getProviderKey(
+        principal.id,
+        provider.id,
+      );
       if (stored) {
         let decrypted: string;
         try {

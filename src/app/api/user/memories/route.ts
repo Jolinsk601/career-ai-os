@@ -1,4 +1,4 @@
-import { userDataRepository } from "@/data/sqlite-user-data-repository";
+import { userDataRepository } from "@/data/repository";
 import { requireCurrentUser } from "@/lib/auth";
 
 export const runtime = "nodejs";
@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 export async function GET(): Promise<Response> {
   try {
     const user = await requireCurrentUser();
-    return Response.json({ memories: userDataRepository.listUserMemories(user.id) });
+    return Response.json({ memories: await userDataRepository.listUserMemories(user.id) });
   } catch {
     return Response.json({ error: "请先登录。" }, { status: 401 });
   }

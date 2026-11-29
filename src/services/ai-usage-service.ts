@@ -1,6 +1,6 @@
 import "server-only";
 
-import { userDataRepository } from "@/data/sqlite-user-data-repository";
+import { userDataRepository } from "@/data/repository";
 import type { UserDataRepository } from "@/data/user-data-repository";
 import type {
   AIUsageFeature,
@@ -103,15 +103,15 @@ function getDailyTokenLimit(
 export class AIUsageService {
   constructor(private readonly repository: UserDataRepository) {}
 
-  checkUsage(
+  async checkUsage(
     principal: AIUsagePrincipal,
     feature: AIUsageFeature,
     now = new Date(),
-  ): void {
+  ): Promise<void> {
     const dailyLimit = getDailyLimit(principal, feature);
     if (dailyLimit === null) return;
     const { startAt, endAt } = getChinaDayBounds(now);
-    const count = this.repository.countAIUsageRecords(
+    const count = await this.repository.countAIUsageRecords(
       principal.id,
       feature,
       startAt,
@@ -125,15 +125,15 @@ export class AIUsageService {
     }
   }
 
-  beginUsage(
+  async beginUsage(
     principal: AIUsagePrincipal,
     feature: AIUsageFeature,
     now = new Date(),
-  ): AIUsageReservation {
+  ): Promise<AIUsageReservation> {
     const dailyLimit = getDailyLimit(principal, feature);
     const tokenLimit = getDailyTokenLimit(principal, feature);
     const { startAt, endAt } = getChinaDayBounds(now);
-    const usedTokens = this.repository.sumAIUsageTokens(
+    const usedTokens = await this.repository.sumAIUsageTokens(
       principal.id,
       startAt,
       endAt,
@@ -155,7 +155,7 @@ export class AIUsageService {
       totalTokens: null,
       createdAt: now.toISOString(),
     };
-    const reserved = this.repository.reserveAIUsageRecord(
+    const reserved = await this.repository.reserveAIUsageRecord(
       record,
       dailyLimit,
       startAt,
@@ -186,12 +186,12 @@ export class AIUsageService {
     }
   }
 
-  recordUsage(
+  async recordUsage(
     recordId: string,
     status: AIUsageStatus,
     usage: AIUsageTokenCount,
-  ): void {
-    this.repository.updateAIUsageRecord(recordId, status, usage);
+  ): Promise<void> {
+    await this.repository.updateAIUsageRecord(recordId, status, usage);
   }
 }
 

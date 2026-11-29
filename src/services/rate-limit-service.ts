@@ -2,7 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 
-import { userDataRepository } from "@/data/sqlite-user-data-repository";
+import { userDataRepository } from "@/data/repository";
 import {
   evaluateHourlyAttempts,
   evaluateLoginLock,
@@ -14,13 +14,13 @@ import { isoBefore } from "@/lib/time-window";
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-function record(
+async function record(
   bucket: string,
   subject: string,
   outcome: "attempt" | "failure" | "success",
   weight = 1,
-): void {
-  userDataRepository.recordRateLimitEvent({
+): Promise<void> {
+  await userDataRepository.recordRateLimitEvent({
     id: `rl_${randomUUID()}`,
     bucket,
     subject,
@@ -36,10 +36,10 @@ function loginBlockKey(email: string, ip: string): string {
 
 export const rateLimitService = {
   /** 登录前检查：IP 小时配额 + 账号&IP 连续失败锁定。 */
-  checkLogin(input: { ip: string; email: string }): RateLimitDecision {
+  async checkLogin(input: { ip: string; email: string }): Promise<RateLimitDecision> {
     const config = loadRateLimitConfig();
     const now = new Date();
-    const ipAttempts = userDataRepository.countRateLimitEvents(
+    const ipAttempts = await userDataRepository.countRateLimitEvents(
       "login:ip",
       input.ip,
       isoBefore(now, HOUR_MS),
@@ -53,12 +53,12 @@ export const rateLimitService = {
     if (!ipDecision.allowed) return ipDecision;
 
     const blockKey = loginBlockKey(input.email, input.ip);
-    const blockedUntil = userDataRepository.getRateLimitBlock(
+    const blockedUntil = await userDataRepository.getRateLimitBlock(
       blockKey,
       now.toISOString(),
     );
     const consecutiveFailures =
-      userDataRepository.countConsecutiveRateLimitFailures(
+      await userDataRepository.countConsecutiveRateLimitFailures(
         "login:account",
         blockKey,
         isoBefore(now, config.loginLockMinutes * 60 * 1000 * 4),
@@ -71,19 +71,19 @@ export const rateLimitService = {
     });
   },
 
-  recordLoginAttempt(ip: string): void {
-    record("login:ip", ip, "attempt");
+  async recordLoginAttempt(ip: string): Promise<void> {
+    await record("login:ip", ip, "attempt");
   },
 
   /**
    * 记录一次登录失败：连续失败达到阈值时写入锁定，直到 N 分钟后。
    * 失败事件按“账号+IP”聚合，避免同一 IP 上 A 账号被 B 账号的失败连坐。
    */
-  recordLoginFailure(input: { ip: string; email: string }): void {
+  async recordLoginFailure(input: { ip: string; email: string }): Promise<void> {
     const config = loadRateLimitConfig();
     const blockKey = loginBlockKey(input.email, input.ip);
-    record("login:account", blockKey, "failure");
-    const failures = userDataRepository.countConsecutiveRateLimitFailures(
+    await record("login:account", blockKey, "failure");
+    const failures = await userDataRepository.countConsecutiveRateLimitFailures(
       "login:account",
       blockKey,
       isoBefore(new Date(), config.loginLockMinutes * 60 * 1000 * 4),
@@ -92,7 +92,7 @@ export const rateLimitService = {
       const blockedUntil = new Date(
         Date.now() + config.loginLockMinutes * 60 * 1000,
       ).toISOString();
-      userDataRepository.setRateLimitBlock(
+      await userDataRepository.setRateLimitBlock(
         blockKey,
         blockedUntil,
         new Date().toISOString(),
@@ -101,15 +101,15 @@ export const rateLimitService = {
   },
 
   /** 登录成功清空该账号+IP 的失败计数。 */
-  recordLoginSuccess(input: { ip: string; email: string }): void {
+  async recordLoginSuccess(input: { ip: string; email: string }): Promise<void> {
     const blockKey = loginBlockKey(input.email, input.ip);
-    userDataRepository.clearRateLimitEvents("login:account", blockKey);
+    await userDataRepository.clearRateLimitEvents("login:account", blockKey);
   },
 
-  checkRegister(ip: string): RateLimitDecision {
+  async checkRegister(ip: string): Promise<RateLimitDecision> {
     const config = loadRateLimitConfig();
     const now = new Date();
-    const hourly = userDataRepository.countRateLimitEvents(
+    const hourly = await userDataRepository.countRateLimitEvents(
       "register:ip",
       ip,
       isoBefore(now, HOUR_MS),
@@ -122,7 +122,7 @@ export const rateLimitService = {
     });
     if (!hourlyDecision.allowed) return hourlyDecision;
 
-    const daily = userDataRepository.countRateLimitEvents(
+    const daily = await userDataRepository.countRateLimitEvents(
       "register:ip",
       ip,
       isoBefore(now, DAY_MS),
@@ -136,14 +136,14 @@ export const rateLimitService = {
     });
   },
 
-  recordRegisterAttempt(ip: string): void {
-    record("register:ip", ip, "attempt");
+  async recordRegisterAttempt(ip: string): Promise<void> {
+    await record("register:ip", ip, "attempt");
   },
 
   /** 用户自填 Key 的防滥用限速（不占平台额度）。 */
-  checkUserKeyAiCall(userId: string): RateLimitDecision {
+  async checkUserKeyAiCall(userId: string): Promise<RateLimitDecision> {
     const config = loadRateLimitConfig();
-    const calls = userDataRepository.countRateLimitEvents(
+    const calls = await userDataRepository.countRateLimitEvents(
       "ai:user-key",
       userId,
       isoBefore(new Date(), HOUR_MS),
@@ -156,7 +156,7 @@ export const rateLimitService = {
     });
   },
 
-  recordUserKeyAiCall(userId: string): void {
-    record("ai:user-key", userId, "attempt");
+  async recordUserKeyAiCall(userId: string): Promise<void> {
+    await record("ai:user-key", userId, "attempt");
   },
 };

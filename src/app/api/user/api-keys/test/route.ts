@@ -31,7 +31,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   // 测试也会真实消耗供应商额度，做一层防刷。
-  const gate = rateLimitService.checkUserKeyAiCall(`test:${user.id}`);
+  const gate = await rateLimitService.checkUserKeyAiCall(`test:${user.id}`);
   if (!gate.allowed) {
     return Response.json(
       { error: gate.message, code: gate.code },
@@ -41,7 +41,10 @@ export async function POST(request: Request): Promise<Response> {
 
   let runtime;
   try {
-    runtime = aiModelSettingsService.resolveRuntimeForProvider(user.id, providerId);
+    runtime = await aiModelSettingsService.resolveRuntimeForProvider(
+      user.id,
+      providerId,
+    );
   } catch (error) {
     if (error instanceof ModelSettingsError) {
       return Response.json(
@@ -58,7 +61,7 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ ok: false, error: "连通性测试失败。" }, { status: 500 });
   }
 
-  rateLimitService.recordUserKeyAiCall(`test:${user.id}`);
+  await rateLimitService.recordUserKeyAiCall(`test:${user.id}`);
   const startedAt = Date.now();
   try {
     const adapter = createProviderAdapter(runtime.provider, {

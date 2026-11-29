@@ -42,7 +42,7 @@ export async function PUT(request: Request): Promise<Response> {
   try {
     const providerId = typeof body.providerId === "string" ? body.providerId : "";
     const apiKey = typeof body.apiKey === "string" ? body.apiKey : "";
-    const result = aiModelSettingsService.saveKey(user.id, providerId, apiKey);
+    const result = await aiModelSettingsService.saveKey(user.id, providerId, apiKey);
     return Response.json({
       providerId,
       hasUserKey: true,
@@ -68,7 +68,7 @@ export async function DELETE(request: Request): Promise<Response> {
     return Response.json({ error: "缺少 providerId。" }, { status: 400 });
   }
   try {
-    aiModelSettingsService.deleteKey(user.id, providerId);
+    await aiModelSettingsService.deleteKey(user.id, providerId);
     return Response.json({ providerId, hasUserKey: false, keyLast4: null });
   } catch (error) {
     return errorResponse(error);

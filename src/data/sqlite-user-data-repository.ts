@@ -321,7 +321,7 @@ function createDatabase(): Database.Database {
 export class SqliteUserDataRepository implements UserDataRepository {
   private readonly database = createDatabase();
 
-  createUser(email: string, passwordHash: string): User {
+  async createUser(email: string, passwordHash: string): Promise<User> {
     const now = new Date().toISOString();
     const user: User = {
       id: crypto.randomUUID(),
@@ -338,21 +338,21 @@ export class SqliteUserDataRepository implements UserDataRepository {
     return user;
   }
 
-  findUserByEmail(email: string): StoredUser | null {
+  async findUserByEmail(email: string): Promise<StoredUser | null> {
     const row = this.database
       .prepare("SELECT * FROM users WHERE email = ?")
       .get(email) as UserRow | undefined;
     return row ? { ...toPublicUser(row), passwordHash: row.password_hash } : null;
   }
 
-  findUserById(userId: string): User | null {
+  async findUserById(userId: string): Promise<User | null> {
     const row = this.database
       .prepare("SELECT * FROM users WHERE id = ?")
       .get(userId) as UserRow | undefined;
     return row ? toPublicUser(row) : null;
   }
 
-  createSession(userId: string, tokenHash: string, expiresAt: string): void {
+  async createSession(userId: string, tokenHash: string, expiresAt: string): Promise<void> {
     this.database
       .prepare(
         `INSERT INTO auth_sessions (token_hash, user_id, expires_at, created_at)
@@ -361,7 +361,7 @@ export class SqliteUserDataRepository implements UserDataRepository {
       .run(tokenHash, userId, expiresAt, new Date().toISOString());
   }
 
-  findUserBySessionToken(tokenHash: string, now: string): User | null {
+  async findUserBySessionToken(tokenHash: string, now: string): Promise<User | null> {
     this.database
       .prepare("DELETE FROM auth_sessions WHERE expires_at <= ?")
       .run(now);
@@ -375,17 +375,17 @@ export class SqliteUserDataRepository implements UserDataRepository {
     return row ? toPublicUser(row) : null;
   }
 
-  deleteSession(tokenHash: string): void {
+  async deleteSession(tokenHash: string): Promise<void> {
     this.database
       .prepare("DELETE FROM auth_sessions WHERE token_hash = ?")
       .run(tokenHash);
   }
 
-  saveWorkspace(
+  async saveWorkspace(
     userId: string,
     workspace: CareerWorkspaceSnapshot,
     expectedRevision?: number | null,
-  ): WorkspaceSaveResult {
+  ): Promise<WorkspaceSaveResult> {
     const now = new Date().toISOString();
     const transaction = this.database.transaction((): WorkspaceSaveResult => {
       const existing = this.database
@@ -518,10 +518,10 @@ export class SqliteUserDataRepository implements UserDataRepository {
     return transaction();
   }
 
-  loadWorkspaceRecord(userId: string): {
+  async loadWorkspaceRecord(userId: string): Promise<{
     workspace: CareerWorkspaceSnapshot;
     revision: number;
-  } | null {
+  } | null> {
     const row = this.database
       .prepare(
         "SELECT snapshot_json, revision FROM career_workspaces WHERE user_id = ?",
@@ -538,7 +538,7 @@ export class SqliteUserDataRepository implements UserDataRepository {
     }
   }
 
-  loadWorkspace(userId: string): CareerWorkspaceSnapshot | null {
+  async loadWorkspace(userId: string): Promise<CareerWorkspaceSnapshot | null> {
     const row = this.database
       .prepare("SELECT snapshot_json FROM career_workspaces WHERE user_id = ?")
       .get(userId) as WorkspaceRow | undefined;
@@ -550,7 +550,7 @@ export class SqliteUserDataRepository implements UserDataRepository {
     }
   }
 
-  insertTaskAttachment(record: TaskAttachmentRecord): void {
+  async insertTaskAttachment(record: TaskAttachmentRecord): Promise<void> {
     this.database
       .prepare(
         `INSERT INTO task_attachments (
@@ -571,7 +571,7 @@ export class SqliteUserDataRepository implements UserDataRepository {
       );
   }
 
-  listProviderKeys(userId: string): ProviderKeySummary[] {
+  async listProviderKeys(userId: string): Promise<ProviderKeySummary[]> {
     const rows = this.database
       .prepare(
         `SELECT provider_id, key_last4, updated_at FROM user_provider_keys
@@ -589,7 +589,7 @@ export class SqliteUserDataRepository implements UserDataRepository {
     }));
   }
 
-  getProviderKey(userId: string, providerId: string): StoredProviderKey | null {
+  async getProviderKey(userId: string, providerId: string): Promise<StoredProviderKey | null> {
     const row = this.database
       .prepare(
         `SELECT encrypted_key, key_last4 FROM user_provider_keys
@@ -603,12 +603,12 @@ export class SqliteUserDataRepository implements UserDataRepository {
       : null;
   }
 
-  upsertProviderKey(input: {
+  async upsertProviderKey(input: {
     userId: string;
     providerId: string;
     encryptedKey: string;
     keyLast4: string;
-  }): void {
+  }): Promise<void> {
     const now = new Date().toISOString();
     this.database
       .prepare(
@@ -630,7 +630,7 @@ export class SqliteUserDataRepository implements UserDataRepository {
       );
   }
 
-  deleteProviderKey(userId: string, providerId: string): void {
+  async deleteProviderKey(userId: string, providerId: string): Promise<void> {
     this.database
       .prepare(
         "DELETE FROM user_provider_keys WHERE user_id = ? AND provider_id = ?",
@@ -638,7 +638,7 @@ export class SqliteUserDataRepository implements UserDataRepository {
       .run(userId, providerId);
   }
 
-  loadAiSettings(userId: string): AiModelSelection | null {
+  async loadAiSettings(userId: string): Promise<AiModelSelection | null> {
     const row = this.database
       .prepare(
         "SELECT provider_id, model FROM user_ai_settings WHERE user_id = ?",
@@ -647,7 +647,7 @@ export class SqliteUserDataRepository implements UserDataRepository {
     return row ? { providerId: row.provider_id, model: row.model } : null;
   }
 
-  saveAiSettings(userId: string, providerId: string, model: string): void {
+  async saveAiSettings(userId: string, providerId: string, model: string): Promise<void> {
     this.database
       .prepare(
         `INSERT INTO user_ai_settings (user_id, provider_id, model, updated_at)
@@ -660,7 +660,7 @@ export class SqliteUserDataRepository implements UserDataRepository {
       .run(userId, providerId, model, new Date().toISOString());
   }
 
-  recordRateLimitEvent(event: RateLimitEventRecord): void {
+  async recordRateLimitEvent(event: RateLimitEventRecord): Promise<void> {
     this.database
       .prepare(
         `INSERT INTO rate_limit_events (id, bucket, subject, outcome, weight, created_at)
@@ -676,12 +676,12 @@ export class SqliteUserDataRepository implements UserDataRepository {
       );
   }
 
-  countRateLimitEvents(
+  async countRateLimitEvents(
     bucket: string,
     subject: string,
     sinceIso: string,
     outcome: RateLimitOutcome | null = null,
-  ): number {
+  ): Promise<number> {
     const row = this.database
       .prepare(
         `SELECT COALESCE(SUM(weight), 0) AS total FROM rate_limit_events
@@ -694,12 +694,12 @@ export class SqliteUserDataRepository implements UserDataRepository {
     return row?.total ?? 0;
   }
 
-  countConsecutiveRateLimitFailures(
+  async countConsecutiveRateLimitFailures(
     bucket: string,
     subject: string,
     sinceIso: string,
     maxScan = 50,
-  ): number {
+  ): Promise<number> {
     const rows = this.database
       .prepare(
         `SELECT outcome FROM rate_limit_events
@@ -715,7 +715,7 @@ export class SqliteUserDataRepository implements UserDataRepository {
     return failures;
   }
 
-  getRateLimitBlock(key: string, nowIso: string): string | null {
+  async getRateLimitBlock(key: string, nowIso: string): Promise<string | null> {
     const row = this.database
       .prepare(
         "SELECT blocked_until FROM rate_limit_blocks WHERE key = ? AND blocked_until > ?",
@@ -724,7 +724,7 @@ export class SqliteUserDataRepository implements UserDataRepository {
     return row?.blocked_until ?? null;
   }
 
-  setRateLimitBlock(key: string, blockedUntilIso: string, nowIso: string): void {
+  async setRateLimitBlock(key: string, blockedUntilIso: string, nowIso: string): Promise<void> {
     this.database
       .prepare(
         `INSERT INTO rate_limit_blocks (key, blocked_until, created_at)
@@ -736,16 +736,16 @@ export class SqliteUserDataRepository implements UserDataRepository {
       .run(key, blockedUntilIso, nowIso);
   }
 
-  clearRateLimitEvents(bucket: string, subject: string): void {
+  async clearRateLimitEvents(bucket: string, subject: string): Promise<void> {
     this.database
       .prepare("DELETE FROM rate_limit_events WHERE bucket = ? AND subject = ?")
       .run(bucket, subject);
   }
 
-  summarizeTaskAttachmentsSince(
+  async summarizeTaskAttachmentsSince(
     userId: string,
     sinceIso: string,
-  ): { count: number; bytes: number } {
+  ): Promise<{ count: number; bytes: number }> {
     const row = this.database
       .prepare(
         `SELECT COUNT(*) AS count, COALESCE(SUM(size_bytes), 0) AS bytes
@@ -755,10 +755,10 @@ export class SqliteUserDataRepository implements UserDataRepository {
     return { count: row?.count ?? 0, bytes: row?.bytes ?? 0 };
   }
 
-  findTaskAttachment(
+  async findTaskAttachment(
     userId: string,
     attachmentId: string,
-  ): TaskAttachmentRecord | null {
+  ): Promise<TaskAttachmentRecord | null> {
     const row = this.database
       .prepare(
         `SELECT * FROM task_attachments WHERE id = ? AND user_id = ?`,
@@ -790,7 +790,7 @@ export class SqliteUserDataRepository implements UserDataRepository {
     };
   }
 
-  listUserMemories(userId: string): UserMemory[] {
+  async listUserMemories(userId: string): Promise<UserMemory[]> {
     const rows = this.database
       .prepare("SELECT * FROM user_memories WHERE user_id = ? ORDER BY importance DESC")
       .all(userId) as MemoryRow[];
@@ -804,12 +804,12 @@ export class SqliteUserDataRepository implements UserDataRepository {
     }));
   }
 
-  countAIUsageRecords(
+  async countAIUsageRecords(
     userId: string,
     feature: AIUsageFeature,
     startAt: string,
     endAt: string,
-  ): number {
+  ): Promise<number> {
     const row = this.database
       .prepare(
         `SELECT COUNT(*) AS count FROM ai_usage_records
@@ -820,7 +820,7 @@ export class SqliteUserDataRepository implements UserDataRepository {
     return row.count;
   }
 
-  sumAIUsageTokens(userId: string, startAt: string, endAt: string): number {
+  async sumAIUsageTokens(userId: string, startAt: string, endAt: string): Promise<number> {
     const row = this.database
       .prepare(
         `SELECT COALESCE(SUM(total_tokens), 0) AS total FROM ai_usage_records
@@ -830,15 +830,31 @@ export class SqliteUserDataRepository implements UserDataRepository {
     return row.total;
   }
 
-  reserveAIUsageRecord(
+  /** 事务内使用的同步计数（async 版无法在 better-sqlite3 事务里 await）。 */
+  private countAIUsageRecordsSync(
+    userId: string,
+    feature: AIUsageFeature,
+    startAt: string,
+    endAt: string,
+  ): number {
+    const row = this.database
+      .prepare(
+        `SELECT COUNT(*) AS total FROM ai_usage_records
+         WHERE user_id = ? AND feature = ? AND created_at >= ? AND created_at < ?`,
+      )
+      .get(userId, feature, startAt, endAt) as { total: number } | undefined;
+    return row?.total ?? 0;
+  }
+
+  async reserveAIUsageRecord(
     record: AIUsageRecord,
     dailyLimit: number | null,
     startAt: string,
     endAt: string,
-  ): boolean {
+  ): Promise<boolean> {
     const transaction = this.database.transaction(() => {
       if (dailyLimit !== null) {
-        const count = this.countAIUsageRecords(
+        const count = this.countAIUsageRecordsSync(
           record.userId,
           record.feature,
           startAt,
@@ -869,11 +885,11 @@ export class SqliteUserDataRepository implements UserDataRepository {
     return transaction.immediate();
   }
 
-  updateAIUsageRecord(
+  async updateAIUsageRecord(
     recordId: string,
     status: AIUsageStatus,
     usage: AIUsageTokenCount,
-  ): void {
+  ): Promise<void> {
     this.database
       .prepare(
         `UPDATE ai_usage_records SET
@@ -889,7 +905,7 @@ export class SqliteUserDataRepository implements UserDataRepository {
       );
   }
 
-  listAIUsageRecords(userId: string): AIUsageRecord[] {
+  async listAIUsageRecords(userId: string): Promise<AIUsageRecord[]> {
     const rows = this.database
       .prepare(
         `SELECT * FROM ai_usage_records
@@ -909,5 +925,3 @@ export class SqliteUserDataRepository implements UserDataRepository {
   }
 }
 
-export const userDataRepository: UserDataRepository =
-  new SqliteUserDataRepository();

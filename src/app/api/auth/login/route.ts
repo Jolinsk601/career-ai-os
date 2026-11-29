@@ -4,7 +4,7 @@ import {
   validateCredentials,
   verifyPassword,
 } from "@/lib/auth";
-import { userDataRepository } from "@/data/sqlite-user-data-repository";
+import { userDataRepository } from "@/data/repository";
 import { getClientIp, normalizeIp } from "@/lib/request-ip";
 import { rateLimitService } from "@/services/rate-limit-service";
 
@@ -18,23 +18,23 @@ export async function POST(request: Request): Promise<Response> {
     validateCredentials(email, password);
 
     const ip = normalizeIp(getClientIp(request));
-    const gate = rateLimitService.checkLogin({ ip, email });
+    const gate = await rateLimitService.checkLogin({ ip, email });
     if (!gate.allowed) {
       return Response.json(
         { error: gate.message, code: gate.code },
         { status: 429, headers: { "Retry-After": String(gate.retryAfterSeconds) } },
       );
     }
-    rateLimitService.recordLoginAttempt(ip);
+    await rateLimitService.recordLoginAttempt(ip);
 
-    const storedUser = userDataRepository.findUserByEmail(email);
+    const storedUser = await userDataRepository.findUserByEmail(email);
     if (!storedUser || !verifyPassword(password, storedUser.passwordHash)) {
-      rateLimitService.recordLoginFailure({ ip, email });
+      await rateLimitService.recordLoginFailure({ ip, email });
       return Response.json({ error: "邮箱或密码不正确。" }, { status: 401 });
     }
     const { passwordHash: _, ...user } = storedUser;
     void _;
-    rateLimitService.recordLoginSuccess({ ip, email });
+    await rateLimitService.recordLoginSuccess({ ip, email });
     await createUserSession(user.id);
     return Response.json({ user });
   } catch (error) {
