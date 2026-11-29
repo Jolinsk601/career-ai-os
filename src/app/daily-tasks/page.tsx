@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { BackButton } from "@/components/back-button";
+import { DataPrivacyNote } from "@/components/data-privacy-note";
 import { withRequireAuth } from "@/components/require-auth";
 import { useUser } from "@/contexts/user-context";
 import { describeAiError } from "@/lib/ai-client-error";
@@ -203,7 +204,8 @@ function buildContext(state: ReadyState, activeTasks = state.tasks): TaskAgentCo
 }
 
 function DailyTasksPage() {
-  const { syncNotice } = useUser();
+  const { syncNotice, mode } = useUser();
+  const isGuest = mode !== "authenticated";
   const [pageState, setPageState] = useState<DailyTasksPageState>({
     status: "loading",
   });
@@ -211,6 +213,7 @@ function DailyTasksPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorNeedsSettings, setErrorNeedsSettings] = useState(false);
+  const [errorNeedsLogin, setErrorNeedsLogin] = useState(false);
   const [feedbackResult, setFeedbackResult] = useState<FeedbackResultDisplay | null>(null);
 
   useEffect(() => {
@@ -446,6 +449,7 @@ function DailyTasksPage() {
     setMessage(null);
     setErrorMessage(null);
     setErrorNeedsSettings(false);
+    setErrorNeedsLogin(false);
     setFeedbackResult(null);
 
     try {
@@ -608,6 +612,7 @@ function DailyTasksPage() {
     } catch (error) {
       const guidance = describeAiError(error);
       setErrorNeedsSettings(guidance.needsModelSettings);
+      setErrorNeedsLogin(Boolean(guidance.needsLogin));
       setErrorMessage(`成果提交失败，任务状态未更新。${guidance.message}`);
       return false;
     } finally {
@@ -675,6 +680,8 @@ function DailyTasksPage() {
             message={message}
             errorMessage={errorMessage}
             errorNeedsSettings={errorNeedsSettings}
+            errorNeedsLogin={errorNeedsLogin}
+            isGuest={isGuest}
             feedbackResult={feedbackResult}
             onFeedback={submitFeedback}
             onReplace={replaceTask}
@@ -726,6 +733,8 @@ function DailyTasksContent({
   message,
   errorMessage,
   errorNeedsSettings,
+  errorNeedsLogin,
+  isGuest,
   feedbackResult,
   onFeedback,
   onReplace,
@@ -736,6 +745,8 @@ function DailyTasksContent({
   message: string | null;
   errorMessage: string | null;
   errorNeedsSettings: boolean;
+  errorNeedsLogin: boolean;
+  isGuest: boolean;
   feedbackResult: FeedbackResultDisplay | null;
   onFeedback: (taskId: string, feedback: TaskFeedback) => Promise<boolean>;
   onReplace: (taskId: string) => void;
@@ -783,6 +794,14 @@ function DailyTasksContent({
               className="mt-3 inline-flex h-9 items-center rounded-xl bg-slate-950 px-4 text-xs font-semibold text-white"
             >
               去模型设置填写 Key / 改用 DeepSeek
+            </Link>
+          ) : null}
+          {errorNeedsLogin ? (
+            <Link
+              href="/login?redirect=%2Fdaily-tasks"
+              className="mt-3 inline-flex h-9 items-center rounded-xl bg-slate-950 px-4 text-xs font-semibold text-white"
+            >
+              去登录后上传附件
             </Link>
           ) : null}
         </div>
@@ -843,6 +862,7 @@ function DailyTasksContent({
               task={task}
               index={index}
               busyAction={busyAction}
+              isGuest={isGuest}
               onFeedback={onFeedback}
               onReplace={onReplace}
             />
@@ -867,12 +887,14 @@ function TaskCard({
   task,
   index,
   busyAction,
+  isGuest,
   onFeedback,
   onReplace,
 }: {
   task: DailyTask;
   index: number;
   busyAction: BusyAction | null;
+  isGuest: boolean;
   onFeedback: (taskId: string, feedback: TaskFeedback) => Promise<boolean>;
   onReplace: (taskId: string) => void;
 }) {
@@ -902,7 +924,7 @@ function TaskCard({
     submissionFiles.length > 0;
 
   const handleFileSelection = (fileList: FileList | null) => {
-    if (!fileList?.length) return;
+    if (isGuest || !fileList?.length) return;
     const { accepted, errors } = checkSubmissionFiles(
       Array.from(fileList),
       submissionFiles,
@@ -1073,30 +1095,48 @@ function TaskCard({
                         <input type="url" value={submissionLink} onChange={(event) => setSubmissionLink(event.target.value)} placeholder="https://…" className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
                       </label>
                       <div className="rounded-xl border border-dashed border-blue-200 bg-blue-50/45 p-4">
-                        <label className="flex cursor-pointer items-center justify-between gap-4 text-xs text-slate-600">
-                          <span>{submissionFiles.length > 0 ? `已选择 ${submissionFiles.length} 个附件` : "上传图片、Word 或文本文件"}</span>
-                          <span className="font-semibold text-blue-700">选择文件</span>
-                          <input
-                            type="file"
-                            multiple
-                            accept={SUBMISSION_ACCEPT_EXTENSIONS}
-                            onChange={(event) => {
-                              handleFileSelection(event.currentTarget.files);
-                              event.currentTarget.value = "";
-                            }}
-                            disabled={isSubmitting || isUploading}
-                            className="sr-only"
-                          />
-                        </label>
-                        <p className="mt-2 text-[11px] leading-5 text-slate-400">
-                          图片 PNG / JPG / WEBP / BMP 单个 ≤
-                          {formatLimitMb(TASK_ATTACHMENT_LIMITS.maxImageBytes)}；Word
-                          DOC / DOCX 单个 ≤
-                          {formatLimitMb(TASK_ATTACHMENT_LIMITS.maxDocumentBytes)}（仅 .docx）；TXT
-                          / MD 单个 ≤
-                          {formatLimitMb(TASK_ATTACHMENT_LIMITS.maxTextBytes)}；一次最多{" "}
-                          {MAX_SUBMISSION_FILES} 个附件。图片只做 OCR，Word 只收 .docx，解析出的文字参与评审。
-                        </p>
+                        {isGuest ? (
+                          <div className="text-xs leading-6 text-slate-600">
+                            <p>游客模式不能上传附件。登录后可以上传图片和 Word。</p>
+                            <Link
+                              href="/login?redirect=%2Fdaily-tasks"
+                              className="mt-2 inline-flex h-9 items-center rounded-xl bg-slate-950 px-4 text-xs font-semibold text-white"
+                            >
+                              去登录
+                            </Link>
+                          </div>
+                        ) : (
+                          <>
+                            <label className="flex cursor-pointer items-center justify-between gap-4 text-xs text-slate-600">
+                              <span>{submissionFiles.length > 0 ? `已选择 ${submissionFiles.length} 个附件` : "上传图片、Word 或文本文件"}</span>
+                              <span className="font-semibold text-blue-700">选择文件</span>
+                              <input
+                                type="file"
+                                multiple
+                                accept={SUBMISSION_ACCEPT_EXTENSIONS}
+                                onChange={(event) => {
+                                  handleFileSelection(event.currentTarget.files);
+                                  event.currentTarget.value = "";
+                                }}
+                                disabled={isSubmitting || isUploading}
+                                className="sr-only"
+                              />
+                            </label>
+                            <p className="mt-2 text-[11px] leading-5 text-slate-400">
+                              图片 PNG / JPG / WEBP / BMP 单个 ≤
+                              {formatLimitMb(TASK_ATTACHMENT_LIMITS.maxImageBytes)}；Word
+                              DOC / DOCX 单个 ≤
+                              {formatLimitMb(TASK_ATTACHMENT_LIMITS.maxDocumentBytes)}（仅 .docx）；TXT
+                              / MD 单个 ≤
+                              {formatLimitMb(TASK_ATTACHMENT_LIMITS.maxTextBytes)}；一次最多{" "}
+                              {MAX_SUBMISSION_FILES} 个附件。图片只做 OCR，Word 只收 .docx，解析出的文字参与评审。
+                            </p>
+                            <DataPrivacyNote
+                              placement="attachment"
+                              className="mt-2 text-[11px] leading-5 text-slate-500"
+                            />
+                          </>
+                        )}
                         {submissionFiles.length > 0 ? (
                           <ul className="mt-3 space-y-2">
                             {submissionFiles.map((file) => (

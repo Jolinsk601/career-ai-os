@@ -10,6 +10,7 @@ export type AiClientErrorCode =
   | "TOKEN_BUDGET_EXCEEDED"
   | "AI_USER_KEY_RATE_LIMITED"
   | "KEY_STORAGE_UNAVAILABLE"
+  | "LOGIN_REQUIRED"
   | "UNAUTHORIZED"
   | "UNKNOWN";
 
@@ -44,6 +45,7 @@ const knownCodes: readonly AiClientErrorCode[] = [
   "TOKEN_BUDGET_EXCEEDED",
   "AI_USER_KEY_RATE_LIMITED",
   "KEY_STORAGE_UNAVAILABLE",
+  "LOGIN_REQUIRED",
   "UNAUTHORIZED",
 ];
 
@@ -76,6 +78,8 @@ export interface AiErrorGuidance {
   message: string;
   /** 是否建议用户去模型设置页处理（填 Key / 换模型 / 看额度）。 */
   needsModelSettings: boolean;
+  /** 是否需要先登录（例如游客上传附件）。 */
+  needsLogin?: boolean;
 }
 
 /** 把错误翻译成面向用户的中文提示；不暴露内部细节。 */
@@ -118,6 +122,12 @@ export function describeAiError(error: unknown): AiErrorGuidance {
         message:
           "已保存的 API Key 暂时无法解密，请到模型设置重新填写，或改用 DeepSeek 平台额度。",
         needsModelSettings: true,
+      };
+    case "LOGIN_REQUIRED":
+      return {
+        message: "登录后才能上传附件。请先登录，再回来提交任务。",
+        needsModelSettings: false,
+        needsLogin: true,
       };
     case "UNAUTHORIZED":
       return {

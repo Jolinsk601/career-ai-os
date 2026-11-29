@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { BackButton } from "@/components/back-button";
+import { DataPrivacyNote } from "@/components/data-privacy-note";
 import { useUser } from "@/contexts/user-context";
 import {
   loadSelectedCareerGoal,
@@ -535,9 +536,10 @@ export default function CareerGoalsPage() {
                 </div>
               </form>
 
-              <p className="mt-6 text-center text-xs leading-6 text-slate-400">
-                确认后进入 Career OS 首页；当前数据仅保存在本浏览器会话中。
-              </p>
+              <DataPrivacyNote
+                placement="goalFooter"
+                className="mt-6 text-center text-xs leading-6 text-slate-500"
+              />
             </section>
           </div>
         ) : null}
