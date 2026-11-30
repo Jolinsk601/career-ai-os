@@ -1,5 +1,6 @@
 import type { AbilityProgress } from "./ability-progress";
 import type { CapabilityAssessmentSession } from "./capability-assessment";
+import type { ReassessmentState } from "./reassessment";
 import type { CareerGapAnalysis } from "./career-analysis";
 import type { CareerGoalAnalysis } from "./career-goal-analysis";
 import type { CareerAsset } from "./career-asset";
@@ -119,6 +120,8 @@ export interface CareerWorkspaceSnapshot {
    * 旧工作区没有该字段时按空数组兼容。
    */
   unsupportedRoleRequests?: UnsupportedRoleRequest[];
+  /** 阶段复评（方案 E）状态与历史；旧工作区没有该字段时按空状态兼容。 */
+  reassessment?: ReassessmentState | null;
 }
 
 export interface AuthSessionState {

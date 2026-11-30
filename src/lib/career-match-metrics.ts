@@ -279,12 +279,23 @@ export function calculateCareerMatchMetrics(
       return { ...deterministicGap, ...buildFallbackExplanation(deterministicGap) };
     }
 
-    const currentLevel = currentAbility
-      ? abilityLevelToCompetencyLevel(currentAbility.level)
-      : currentAssessment?.assessmentStatus === "assessed" ||
-          currentAssessment?.assessmentStatus === "not_capable"
+    // 复评只写校准结果（careerProfileCalibration），画像 abilityTags 可能仍是旧等级。
+    // 校准比画像新时以校准为准，否则沿用画像，避免旧校准盖掉用户后续更新（BUG-E2E-02）。
+    const calibratedLevel =
+      currentAssessment?.assessmentStatus === "assessed" ||
+      currentAssessment?.assessmentStatus === "not_capable"
         ? currentAssessment.level
         : null;
+    const calibrationIsNewer =
+      calibratedLevel !== null &&
+      (!userProfile.updatedAt ||
+        !calibration?.analyzedAt ||
+        calibration.analyzedAt >= userProfile.updatedAt);
+    const currentLevel = calibrationIsNewer
+      ? calibratedLevel
+      : currentAbility
+        ? abilityLevelToCompetencyLevel(currentAbility.level)
+        : calibratedLevel;
     if (currentLevel === null) {
       throw new Error(
         `CAREER_GAP_INVALID_ASSESSMENT:${requirement.competencyId}`,

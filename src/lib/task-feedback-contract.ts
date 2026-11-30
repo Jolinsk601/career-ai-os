@@ -2,6 +2,7 @@ import {
   isDailyTask,
   isTaskAgentContext,
 } from "@/lib/daily-task-contract";
+import { TASK_ATTACHMENT_LIMITS } from "@/lib/task-attachment";
 import type {
   DailyTask,
   TaskFeedback,
@@ -73,6 +74,28 @@ function isAnalysis(value: unknown): value is TaskFeedbackAnalysis {
   );
 }
 
+/** 一次任务提交最多 3 份产出；二进制单文件上限由上传接口校验。 */
+export const MAX_TASK_ARTIFACTS = 3;
+
+function isArtifactWithinLimits(artifact: TaskFeedback["artifacts"][number]): boolean {
+  if (artifact.artifactType === "image") {
+    return artifact.size === null || artifact.size <= 5 * 1024 * 1024;
+  }
+  if (artifact.artifactType === "document") {
+    return artifact.size === null || artifact.size <= 10 * 1024 * 1024;
+  }
+  if (artifact.artifactType === "text") {
+    const length = Array.from(artifact.content ?? "").length;
+    // 用户拍板：任务文字回答 30–3000 字。图片/Word 的抽取文本不按这个限制。
+    return length >= TASK_ATTACHMENT_LIMITS.textMinChars &&
+      length <= TASK_ATTACHMENT_LIMITS.textMaxChars;
+  }
+  if (artifact.content) {
+    return Array.from(artifact.content).length <= 20_000;
+  }
+  return true;
+}
+
 export function parseTaskFeedbackAnalysisRequest(
   value: unknown,
 ): TaskFeedbackAnalysisRequest | null {
@@ -81,6 +104,12 @@ export function parseTaskFeedbackAnalysisRequest(
     !isTaskAgentContext(value.context) ||
     !isDailyTask(value.task) ||
     !isFeedback(value.feedback)
+  ) {
+    return null;
+  }
+  if (
+    value.feedback.artifacts.length > MAX_TASK_ARTIFACTS ||
+    !value.feedback.artifacts.every(isArtifactWithinLimits)
   ) {
     return null;
   }

@@ -1,6 +1,8 @@
 import "server-only";
 
-import { userDataRepository } from "@/data/sqlite-user-data-repository";
+import { userDataRepository } from "@/data/repository";
+import { buildDailyQuotaMessage } from "@/lib/quota-message";
+import { loadRateLimitConfig } from "@/lib/rate-limit-policy";
 import type { UserDataRepository } from "@/data/user-data-repository";
 import type {
   AIUsageFeature,
@@ -10,15 +12,19 @@ import type {
   AIUsageTokenCount,
 } from "@/types/ai-usage";
 
-const GUEST_DAILY_LIMIT = 1;
-const USER_DAILY_LIMIT = 3;
+// 默认值：登录 50 次/天、50 万 token/天，游客 3 次/天（用户 2026-11-29 拍板）。
+const GUEST_DAILY_LIMIT = 3;
+const USER_DAILY_LIMIT = 50;
 const GUEST_DAILY_TOKEN_LIMIT = 120_000;
-const USER_DAILY_TOKEN_LIMIT = 300_000;
+const USER_DAILY_TOKEN_LIMIT = 500_000;
 const CHINA_TIME_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 export type AIUsageErrorCode =
   | "DAILY_LIMIT_REACHED"
-  | "TOKEN_BUDGET_EXCEEDED";
+  | "TOKEN_BUDGET_EXCEEDED"
+  | "PROVIDER_KEY_MISSING"
+  | "KEY_STORAGE_UNAVAILABLE"
+  | "GUEST_IP_RATE_LIMITED";
 
 export class AIUsageError extends Error {
   constructor(
@@ -62,41 +68,53 @@ function getDailyLimit(
   feature: AIUsageFeature,
 ): number | null {
   if (principal.userType === "developer") return null;
-  if (feature !== "resume_analysis") return null;
+  // 用户自填 Key 不占平台额度，只做小时级防滥用限速。
+  if (principal.keySource === "user") return null;
+  void feature;
   return principal.userType === "guest"
-    ? readPositiveInteger("AI_GATEWAY_GUEST_DAILY_LIMIT", GUEST_DAILY_LIMIT)
-    : readPositiveInteger("AI_GATEWAY_USER_DAILY_LIMIT", USER_DAILY_LIMIT);
+    ? readPositiveInteger(
+        "RATE_LIMIT_AI_GUEST_DAILY_CALLS",
+        readPositiveInteger("AI_GATEWAY_GUEST_DAILY_LIMIT", GUEST_DAILY_LIMIT),
+      )
+    : readPositiveInteger(
+        "RATE_LIMIT_AI_USER_DAILY_CALLS",
+        readPositiveInteger("AI_GATEWAY_USER_DAILY_LIMIT", USER_DAILY_LIMIT),
+      );
 }
 
 function getDailyTokenLimit(
   principal: AIUsagePrincipal,
   feature: AIUsageFeature,
 ): number | null {
-  if (feature !== "resume_analysis") return null;
   if (principal.userType === "developer") return null;
+  if (principal.keySource === "user") return null;
+  void feature;
   return principal.userType === "guest"
     ? readPositiveInteger(
         "AI_GATEWAY_GUEST_DAILY_TOKEN_LIMIT",
         GUEST_DAILY_TOKEN_LIMIT,
       )
     : readPositiveInteger(
-        "AI_GATEWAY_USER_DAILY_TOKEN_LIMIT",
-        USER_DAILY_TOKEN_LIMIT,
+        "RATE_LIMIT_AI_USER_DAILY_TOKENS",
+        readPositiveInteger(
+          "AI_GATEWAY_USER_DAILY_TOKEN_LIMIT",
+          USER_DAILY_TOKEN_LIMIT,
+        ),
       );
 }
 
 export class AIUsageService {
   constructor(private readonly repository: UserDataRepository) {}
 
-  checkUsage(
+  async checkUsage(
     principal: AIUsagePrincipal,
     feature: AIUsageFeature,
     now = new Date(),
-  ): void {
+  ): Promise<void> {
     const dailyLimit = getDailyLimit(principal, feature);
     if (dailyLimit === null) return;
     const { startAt, endAt } = getChinaDayBounds(now);
-    const count = this.repository.countAIUsageRecords(
+    const count = await this.repository.countAIUsageRecords(
       principal.id,
       feature,
       startAt,
@@ -105,20 +123,20 @@ export class AIUsageService {
     if (count >= dailyLimit) {
       throw new AIUsageError(
         "DAILY_LIMIT_REACHED",
-        "今日AI分析次数已用完",
+        buildDailyQuotaMessage({ kind: "calls", limit: dailyLimit, now }),
       );
     }
   }
 
-  beginUsage(
+  async beginUsage(
     principal: AIUsagePrincipal,
     feature: AIUsageFeature,
     now = new Date(),
-  ): AIUsageReservation {
+  ): Promise<AIUsageReservation> {
     const dailyLimit = getDailyLimit(principal, feature);
     const tokenLimit = getDailyTokenLimit(principal, feature);
     const { startAt, endAt } = getChinaDayBounds(now);
-    const usedTokens = this.repository.sumAIUsageTokens(
+    const usedTokens = await this.repository.sumAIUsageTokens(
       principal.id,
       startAt,
       endAt,
@@ -126,7 +144,7 @@ export class AIUsageService {
     if (tokenLimit !== null && usedTokens >= tokenLimit) {
       throw new AIUsageError(
         "TOKEN_BUDGET_EXCEEDED",
-        "今日AI Token预算已用完",
+        buildDailyQuotaMessage({ kind: "tokens", limit: tokenLimit, now }),
       );
     }
 
@@ -140,7 +158,7 @@ export class AIUsageService {
       totalTokens: null,
       createdAt: now.toISOString(),
     };
-    const reserved = this.repository.reserveAIUsageRecord(
+    const reserved = await this.repository.reserveAIUsageRecord(
       record,
       dailyLimit,
       startAt,
@@ -149,7 +167,11 @@ export class AIUsageService {
     if (!reserved) {
       throw new AIUsageError(
         "DAILY_LIMIT_REACHED",
-        "今日AI分析次数已用完",
+        buildDailyQuotaMessage({
+          kind: "calls",
+          limit: dailyLimit ?? loadRateLimitConfig().aiPlatformUserDailyCalls,
+          now,
+        }),
       );
     }
 
@@ -171,12 +193,12 @@ export class AIUsageService {
     }
   }
 
-  recordUsage(
+  async recordUsage(
     recordId: string,
     status: AIUsageStatus,
     usage: AIUsageTokenCount,
-  ): void {
-    this.repository.updateAIUsageRecord(recordId, status, usage);
+  ): Promise<void> {
+    await this.repository.updateAIUsageRecord(recordId, status, usage);
   }
 }
 

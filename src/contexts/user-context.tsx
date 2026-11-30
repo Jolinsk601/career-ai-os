@@ -132,6 +132,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
     } finally {
       userRef.current = nextUser;
       setUser(nextUser);
+
     }
   }, []);
 
@@ -192,6 +193,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
         return;
       }
       conflictStreakRef.current = 0;
+
       if (saved.revision !== null) revisionRef.current = saved.revision;
     } finally {
       setIsSaving(false);

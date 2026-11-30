@@ -93,6 +93,15 @@ function writeSessionValue(key: string, value: unknown): void {
   }
 }
 
+/**
+ * 历史数据迁移专用写入：迁移只做一次，然后参与正常的工作区同步。
+ * 与 writeSessionValue 分开命名，避免以后把“读取时静默改写”当成普通保存使用。
+ */
+function persistMigratedValue(key: string, value: unknown): void {
+  window.sessionStorage.setItem(key, JSON.stringify(value));
+  window.dispatchEvent(new Event(careerWorkspaceChangeEvent));
+}
+
 function readSessionValue<T>(key: string): T | null {
   if (typeof window === "undefined") return null;
 
@@ -445,8 +454,8 @@ export function loadActiveTargetRoleProfile(
 
 export function saveResumeProfileDraft(draft: ResumeProfileDraft): void {
   window.sessionStorage.removeItem(storageKeys.careerProfileCalibration);
-  window.sessionStorage.removeItem(storageKeys.growthRoadmap);
-  window.sessionStorage.removeItem(storageKeys.dailyTasks);
+  // 不再直接删除 growthRoadmap：是否重建由 synchronizeCareerPlan 按路线状态决定。
+  // 已确认执行的路线必须保留（P0-1），否则简历一保存就会退回 planning。
   window.sessionStorage.removeItem(storageKeys.capabilityAssessmentSession);
   writeSessionValue(storageKeys.resumeProfileDraft, draft);
 }
@@ -458,8 +467,7 @@ export function loadResumeProfileDraft(): ResumeProfileDraft | null {
 export function saveCareerProfileCalibration(
   calibration: CareerProfileCalibration,
 ): void {
-  window.sessionStorage.removeItem(storageKeys.growthRoadmap);
-  window.sessionStorage.removeItem(storageKeys.dailyTasks);
+  // 同样不能在这里删路线：执行中的路线不能被一次重新校准静默重置为 planning。
   writeSessionValue(storageKeys.careerProfileCalibration, {
     ...calibration,
     capabilityAssessmentVersion: calibration.capabilityAssessmentVersion ?? 0,
@@ -759,6 +767,8 @@ export function loadGrowthRoadmap(): GrowthRoadmap | null {
       completionReason: null,
     } as unknown as GrowthRoadmap;
     console.info("[GrowthRoadmap] 已将V1路线迁移为V1.2周期管理结构。");
+    // 迁移结果立即写回，避免每次读取都重新迁移、把已确认的路线反复重置为 planning。
+    persistMigratedValue(storageKeys.growthRoadmap, migrated);
     return migrated;
   }
   if (

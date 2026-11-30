@@ -8,18 +8,29 @@ import type {
 
 const DOMAIN_TIMEOUT_MS = 70_000;
 
+/**
+ * 可替换依赖，只为测试注入：默认仍然使用真实的模型注册表与能力评估器。
+ * 不引入隐藏开关，调用方不传就保持原行为。
+ */
+export interface CompetencyDomainBatchDeps {
+  resolveModel?: typeof getCareerCompetencyModel;
+  evaluateDomain?: typeof evaluateCompetency;
+  domainTimeoutMs?: number;
+}
+
 function withDomainTimeout<T>(
   domainId: string,
   promise: Promise<T>,
+  timeoutMs: number = DOMAIN_TIMEOUT_MS,
 ): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       reject(
         new Error(
-          `能力评估超时：领域 ${domainId} 未在 ${DOMAIN_TIMEOUT_MS}ms 内完成。`,
+          `能力评估超时：领域 ${domainId} 未在 ${timeoutMs}ms 内完成。`,
         ),
       );
-    }, DOMAIN_TIMEOUT_MS);
+    }, timeoutMs);
 
     promise.then(
       (value) => {
@@ -53,8 +64,12 @@ function withDomainTimeout<T>(
 export async function evaluateCompetencyInDomainBatches(
   input: { role: string; experience: ExperienceFact[] },
   reasoner: CompetencyReasoner,
+  deps: CompetencyDomainBatchDeps = {},
 ): Promise<CompetencyEvaluation[]> {
-  const model = getCareerCompetencyModel(input.role);
+  const resolveModel = deps.resolveModel ?? getCareerCompetencyModel;
+  const evaluateDomain = deps.evaluateDomain ?? evaluateCompetency;
+  const domainTimeoutMs = deps.domainTimeoutMs ?? DOMAIN_TIMEOUT_MS;
+  const model = resolveModel(input.role);
   if (!model) {
     throw new Error(`暂不支持岗位"${input.role}"的胜任力模型。`);
   }
@@ -71,7 +86,7 @@ export async function evaluateCompetencyInDomainBatches(
       );
 
       try {
-        const evaluationsPromise = evaluateCompetency(
+        const evaluationsPromise = evaluateDomain(
           {
             role: input.role,
             experience: input.experience,
@@ -82,6 +97,7 @@ export async function evaluateCompetencyInDomainBatches(
         const evaluations = await withDomainTimeout(
           domain.domainId,
           evaluationsPromise,
+          domainTimeoutMs,
         );
         const duration = Date.now() - startedAt;
         console.log(

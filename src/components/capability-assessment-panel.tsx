@@ -11,6 +11,11 @@ import {
 } from "@/components/capability-verification-questions";
 import { applyCapabilityAssessmentEvaluation } from "@/lib/capability-assessment-calibration";
 import {
+  capabilityFlowActionLabels,
+  capabilityFlowIncompleteMessage,
+  resolveCapabilityFlowAction,
+} from "@/lib/capability-assessment-flow";
+import {
   loadCapabilityAssessmentSession,
   saveCapabilityAssessmentSession,
 } from "@/lib/career-session-storage";
@@ -555,11 +560,15 @@ export function CapabilityAssessmentPanel({
 
   const handlePrimaryAction = () => {
     if (!question || !questionSet) return;
-    if (!isComplete(question, answer)) {
-      setError(isLast ? "请完成所有验证问题后提交。" : "请先完成当前问题后继续。");
+    const action = resolveCapabilityFlowAction({
+      isLast,
+      isAnswered: isComplete(question, answer),
+    });
+    if (action === "submit-answer") {
+      setError(capabilityFlowIncompleteMessage(isLast));
       return;
     }
-    if (!isLast) {
+    if (action === "next-question") {
       const nextIndex = currentIndex + 1;
       setCurrentIndex(nextIndex);
       setError(null);
@@ -642,7 +651,14 @@ export function CapabilityAssessmentPanel({
               onClick={handlePrimaryAction}
               className="rounded-xl bg-slate-950 px-5 py-2.5 text-sm font-semibold text-white"
             >
-              {isLast ? "提交验证" : "下一题"}
+              {
+                capabilityFlowActionLabels[
+                  resolveCapabilityFlowAction({
+                    isLast,
+                    isAnswered: isComplete(question, answer),
+                  })
+                ]
+              }
             </button>
           </div>
         </>

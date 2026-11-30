@@ -15,6 +15,11 @@ export const TASK_ATTACHMENT_LIMITS = {
   maxDocumentBytes: 10 * 1024 * 1024,
   maxTextBytes: 1 * 1024 * 1024,
   maxExtractedChars: 20_000,
+  /** 单次任务最多 3 份产出（前端与提交评审都校验）。 */
+  maxFilesPerSubmission: 3,
+  /** 每用户每天附件数量与总大小配额。 */
+  dailyMaxFiles: 20,
+  dailyMaxBytes: 100 * 1024 * 1024,
 } as const;
 
 export type TaskAttachmentKind = "image" | "document" | "text";
@@ -33,6 +38,7 @@ export interface TaskAttachmentValidation {
 }
 
 const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp", ".bmp"];
+// 用户已拍板：Word 只收 .docx，老 .doc 解析不稳定，明确不支持。
 const WORD_EXTENSIONS = [".docx"];
 const TEXT_EXTENSIONS = [".txt", ".md"];
 
@@ -113,8 +119,32 @@ export function validateTaskAttachment(
     ok: false,
     kind: null,
     code: "UNSUPPORTED_TYPE",
-    message: "暂只支持文本、图片（PNG/JPG/WEBP/BMP）和 Word（DOC/DOCX）。",
+    message:
+      "暂只支持文本、图片（PNG/JPG/WEBP/BMP）和 Word（.docx）。老版 .doc 请用 Word 另存为 .docx。",
   };
+}
+
+/**
+ * 任务文字回答的长度校验（30–3000 字）。
+ * 按 Unicode 字符数统计，中文一个字算一个。
+ */
+export function validateTaskTextAnswer(
+  text: string,
+): { ok: true } | { ok: false; message: string } {
+  const length = Array.from(text.trim()).length;
+  if (length < TASK_ATTACHMENT_LIMITS.textMinChars) {
+    return {
+      ok: false,
+      message: `文字回答至少 ${TASK_ATTACHMENT_LIMITS.textMinChars} 字，当前 ${length} 字。`,
+    };
+  }
+  if (length > TASK_ATTACHMENT_LIMITS.textMaxChars) {
+    return {
+      ok: false,
+      message: `文字回答不能超过 ${TASK_ATTACHMENT_LIMITS.textMaxChars} 字，当前 ${length} 字。`,
+    };
+  }
+  return { ok: true };
 }
 
 /** 抽取文本统一截断，避免超长文档把评审链路撑爆。 */

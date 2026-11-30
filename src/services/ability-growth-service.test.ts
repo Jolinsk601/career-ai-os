@@ -160,7 +160,7 @@ async function evaluateAndApply(
   };
 }
 
-test("连续两个不同任务的 mastered 证据会升级并更新证据状态", async () => {
+test("连续两个不同任务的 mastered 证据只累计，不直接升级", async () => {
   const service = new MockAbilityGrowthService();
   const initialProfile = makeProfile([makeAbility("Prompt设计能力")]);
   const first = await evaluateAndApply(
@@ -173,6 +173,7 @@ test("连续两个不同任务的 mastered 证据会升级并更新证据状态"
   assert.equal(first.profile.abilityTags[0].confidence, 0.4);
   assert.equal(first.profile.abilityTags[0].lastLevelUpAt, null);
   assert.equal(first.profile.abilityTags[0].evidenceRecords?.length, 1);
+  assert.equal(first.progresses[0].levelChangeApplied, false);
 
   const second = await evaluateAndApply(
     service,
@@ -181,11 +182,14 @@ test("连续两个不同任务的 mastered 证据会升级并更新证据状态"
     makeAnalysis(),
   );
   const ability = second.profile.abilityTags[0];
-  assert.equal(ability.level, 2);
+  // P0-3：日常任务不直接改等级，等级留给阶段复评。
+  assert.equal(ability.level, 1);
   assert.equal(ability.confidence, 0.5);
-  assert.ok(ability.lastLevelUpAt);
+  assert.equal(ability.lastLevelUpAt, null);
   assert.equal(ability.evidenceRecords?.length, 2);
-  assert.equal(second.progresses[0].currentLevel, 2);
+  assert.equal(second.progresses[0].currentLevel, 1);
+  assert.equal(second.progresses[0].levelChangeApplied, false);
+  assert.ok((second.progresses[0].evidenceWeight ?? 0) > 0);
 });
 
 test("mastered 加 developing 的累计权重不足 2 时不升级", async () => {
@@ -240,7 +244,7 @@ test("not-completed 会把 mastered 证据权重置为 0", async () => {
   assert.equal(result.profile.abilityTags[0].evidenceRecords?.[0].weight, 0);
 });
 
-test("Lv4 能力再次满足升级条件时仍保持 Lv4", async () => {
+test("Lv4 能力提交任务后仍保持 Lv4 且不记录升级时间", async () => {
   const service = new MockAbilityGrowthService();
   const first = await evaluateAndApply(
     service,
@@ -255,7 +259,7 @@ test("Lv4 能力再次满足升级条件时仍保持 Lv4", async () => {
     makeAnalysis(),
   );
   assert.equal(second.profile.abilityTags[0].level, 4);
-  assert.ok(second.profile.abilityTags[0].lastLevelUpAt);
+  assert.equal(second.profile.abilityTags[0].lastLevelUpAt, null);
 });
 
 test("一个任务关联两个能力时，两个能力都记录证据且次要能力权重减半", async () => {
@@ -275,7 +279,7 @@ test("一个任务关联两个能力时，两个能力都记录证据且次要�
   assert.equal(result.profile.abilityTags[1].evidenceRecords?.[0].weight, 0.5);
 });
 
-test("老数据缺少 lastLevelUpAt 时，会把已有 evidence 全部计入", async () => {
+test("老数据缺少 lastLevelUpAt 时，历史证据计入累计但不触升级", async () => {
   const service = new MockAbilityGrowthService();
   const profile = makeProfile([
     makeAbility("Prompt设计能力", {
@@ -296,8 +300,10 @@ test("老数据缺少 lastLevelUpAt 时，会把已有 evidence 全部计入", a
     "new-task",
     makeAnalysis(),
   );
-  assert.equal(result.profile.abilityTags[0].level, 2);
+  assert.equal(result.profile.abilityTags[0].level, 1);
+  assert.equal(result.profile.abilityTags[0].confidence, 0.5);
   assert.equal(result.profile.abilityTags[0].evidenceRecords?.length, 2);
+  assert.equal(result.progresses[0].levelChangeApplied, false);
 });
 
 test("partial 任务也写入证据，但不要求任务状态为 completed", async () => {
@@ -349,7 +355,7 @@ test("confidence 上限为 0.95", async () => {
   assert.equal(result.profile.abilityTags[0].confidence, 0.95);
 });
 
-test("升级后 confidence 只使用新的升级周期证据", async () => {
+test("置信度随累计证据持续上升且不触发等级变化", async () => {
   const service = new MockAbilityGrowthService();
   const first = await evaluateAndApply(
     service,
@@ -357,19 +363,19 @@ test("升级后 confidence 只使用新的升级周期证据", async () => {
     "task-1",
     makeAnalysis(),
   );
-  const upgraded = await evaluateAndApply(
+  const second = await evaluateAndApply(
     service,
     first.profile,
     "task-2",
     makeAnalysis(),
   );
-  const afterUpgrade = await evaluateAndApply(
+  const third = await evaluateAndApply(
     service,
-    upgraded.profile,
+    second.profile,
     "task-3",
     makeAnalysis(),
   );
-  assert.equal(upgraded.profile.abilityTags[0].confidence, 0.5);
-  assert.equal(afterUpgrade.profile.abilityTags[0].confidence, 0.4);
-  assert.equal(afterUpgrade.profile.abilityTags[0].level, 2);
+  assert.equal(second.profile.abilityTags[0].confidence, 0.5);
+  assert.equal(third.profile.abilityTags[0].confidence, 0.6);
+  assert.equal(third.profile.abilityTags[0].level, 1);
 });

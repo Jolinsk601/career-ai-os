@@ -18,6 +18,7 @@ import {
   loadSelectedCareerGoal,
   loadActiveTargetRoleProfile,
   loadCompletedCapabilities,
+  loadGrowthRoadmap,
   loadUserProfile,
   saveCareerProfileCalibration,
   saveCareerGapAnalysis,
@@ -160,6 +161,7 @@ function CareerProfilePage() {
                   activeTargetRoleProfile,
                   calibration,
                   loadCompletedCapabilities(),
+                  loadGrowthRoadmap(),
               );
               if (isCancelled) return;
               if (!saveCareerGapAnalysis(gapAnalysis, expectedGapUpdatedAt)) {
