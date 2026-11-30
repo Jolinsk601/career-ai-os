@@ -5,8 +5,15 @@ import { useEffect, useState } from "react";
 
 import { BackButton } from "@/components/back-button";
 import { CapabilityAssessmentPanel } from "@/components/capability-assessment-panel";
+import { NeedsCalibrationBanner } from "@/components/needs-calibration-banner";
 import { withRequireAuth } from "@/components/require-auth";
 import { useUser } from "@/contexts/user-context";
+import { useReassessmentReadiness } from "@/hooks/use-reassessment-readiness";
+import {
+  getReassessmentReadiness,
+  shouldBlockRoadmapStart,
+  type NeedsCalibrationItem,
+} from "@/lib/reassessment-readiness";
 import { isCareerGapAnalysisCurrent } from "@/lib/career-gap-context";
 import {
   careerWorkspaceChangeEvent,
@@ -88,6 +95,8 @@ async function fetchServerRoadmapStatus(): Promise<string | null> {
 
 function GrowthRoadmapPage() {
   const { user, saveNow, syncNotice } = useUser();
+  const readiness = useReassessmentReadiness();
+  const needsCalibration = readiness?.needsCalibration ?? [];
   const [pageState, setPageState] = useState<RoadmapPageState>({ status: "loading" });
   const [isUpdating, setIsUpdating] = useState(false);
   const [startState, setStartState] = useState<StartExecutionState>({ status: "idle" });
@@ -314,10 +323,16 @@ function GrowthRoadmapPage() {
   };
 
   const startExecution = async () => {
+    const pendingCalibration =
+      getReassessmentReadiness()?.needsCalibration ?? needsCalibration;
     if (
       pageState.status !== "ready" ||
       pageState.roadmap.roadmapStatus !== "planning" ||
-      startState.status === "saving"
+      startState.status === "saving" ||
+      shouldBlockRoadmapStart(
+        pageState.roadmap.roadmapStatus,
+        pendingCalibration,
+      )
     ) {
       return;
     }
@@ -500,6 +515,7 @@ function GrowthRoadmapPage() {
             onConfirmEndEarly={confirmEndEarly}
             targetRoleProfile={pageState.targetRoleProfile}
             calibration={pageState.calibration}
+            needsCalibration={needsCalibration}
             onCapabilityCalibration={applyCapabilityCalibration}
           />
         )}
@@ -574,6 +590,7 @@ interface RoadmapContentProps {
   showEndConfirmation: boolean;
   targetRoleProfile: TargetRoleProfile | null;
   calibration: CareerProfileCalibration | null;
+  needsCalibration: NeedsCalibrationItem[];
   onCustomDaysChange(value: string): void;
   onRegenerate(options: GrowthRoadmapGenerationOptions): Promise<void>;
   onStart(): Promise<void>;
@@ -628,6 +645,21 @@ function RoadmapContent(props: RoadmapContentProps) {
           </div>
         </div>
         {props.message ? <p className="mt-5 rounded-2xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">{props.message}</p> : null}
+        {props.needsCalibration.length > 0 ? (
+          <div className="mt-5">
+            <NeedsCalibrationBanner
+              kind={
+                shouldBlockRoadmapStart(
+                  roadmap.roadmapStatus,
+                  props.needsCalibration,
+                )
+                  ? "planning"
+                  : "executing"
+              }
+              items={props.needsCalibration}
+            />
+          </div>
+        ) : null}
         <LifecycleActions {...props} />
       </section>
 
@@ -678,12 +710,20 @@ function LifecycleActions(props: RoadmapContentProps) {
   const { roadmap } = props;
   if (roadmap.roadmapStatus === "planning") {
     const isSaving = props.startState.status === "saving";
+    const blockForCalibration = shouldBlockRoadmapStart(
+      roadmap.roadmapStatus,
+      props.needsCalibration,
+    );
     return (
       <div className="mt-6 flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
-            disabled={props.roadmap.verificationItems.length > 0 || isSaving}
+            disabled={
+              props.roadmap.verificationItems.length > 0 ||
+              blockForCalibration ||
+              isSaving
+            }
             onClick={() => void props.onStart()}
             className="rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -694,7 +734,11 @@ function LifecycleActions(props: RoadmapContentProps) {
               正在把执行状态保存到你的成长档案，保存成功后才能进入每日任务。
             </p>
           ) : null}
-          {props.roadmap.verificationItems.length > 0 ? (
+          {blockForCalibration ? (
+            <p className="text-xs text-amber-700">
+              先确认这些能力的起点等级，才能开始执行。
+            </p>
+          ) : props.roadmap.verificationItems.length > 0 ? (
             <p className="text-xs text-amber-700">
               还有待验证能力，需先完成验证才能开始执行
             </p>

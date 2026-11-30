@@ -4,6 +4,11 @@
  * 复评是确定性规则，不调用 LLM，所以这里没有 AI Key/额度错误。
  */
 
+import {
+  parseReassessmentBaselineStatus,
+  type ReassessmentBaselineStatus,
+} from "@/lib/reassessment-readiness";
+
 export type CompetencyLevel = "Lv0" | "Lv1" | "Lv2" | "Lv3" | "Lv4";
 
 export interface ReassessmentResultItem {
@@ -49,6 +54,7 @@ export interface ReassessmentStatus {
     lastDismissedAt: string | null;
   };
   lastResult: ReassessmentResult | null;
+  baseline: ReassessmentBaselineStatus;
 }
 
 export type ReassessmentErrorCode =
@@ -120,7 +126,13 @@ export async function fetchReassessmentStatus(): Promise<ReassessmentStatus> {
     cache: "no-store",
   });
   if (!response.ok) throw await toError(response);
-  return (await response.json()) as ReassessmentStatus;
+  const payload = (await response.json()) as ReassessmentStatus & {
+    baseline?: unknown;
+  };
+  return {
+    ...payload,
+    baseline: parseReassessmentBaselineStatus(payload.baseline),
+  };
 }
 
 export async function requestReassessment(): Promise<{

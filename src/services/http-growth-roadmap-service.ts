@@ -2,6 +2,10 @@ import {
   parseGrowthRoadmapResponse,
   type GrowthRoadmapGenerationRequest,
 } from "@/lib/growth-roadmap-contract";
+import {
+  parseReassessmentReadiness,
+  setGeneratedReadiness,
+} from "@/lib/reassessment-readiness";
 import type {
   GrowthRoadmap,
   GrowthRoadmapGenerationOptions,
@@ -62,6 +66,13 @@ export class HttpGrowthRoadmapService implements GrowthRoadmapService {
     }
     const roadmap = parseGrowthRoadmapResponse(payload);
     if (!roadmap) throw new Error("Growth Roadmap API返回结构无效。");
+    if (typeof payload === "object" && payload !== null) {
+      setGeneratedReadiness(
+        parseReassessmentReadiness(
+          (payload as { reassessmentReadiness?: unknown }).reassessmentReadiness,
+        ),
+      );
+    }
     return roadmap;
   }
 }

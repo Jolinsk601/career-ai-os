@@ -4,6 +4,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { useUser } from "@/contexts/user-context";
+import {
+  backfilledBaselineCopy,
+  baselineOriginLabel,
+  explainInsufficientReason,
+} from "@/lib/reassessment-readiness";
 import { reassessmentWorkspaceSyncKey } from "@/lib/workspace-client-fields";
 import {
   ReassessmentApiError,
@@ -177,6 +182,17 @@ export function ReassessmentPanel({
   const { data } = state;
   const lastResult = data.lastResult;
   const nextAt = describeNextAvailable(data.manual.nextAvailableAt);
+  const backfilledBaselines = data.baseline?.backfilledBaselines ?? [];
+  const lastReasonDetails = (lastResult?.insufficientReasons ?? []).map(
+    explainInsufficientReason,
+  );
+  const actionReasonDetails = actionReasons.map(explainInsufficientReason);
+  const lastHasMissingBaseline = lastReasonDetails.some(
+    (item) => item.missingBaseline,
+  );
+  const actionHasMissingBaseline = actionReasonDetails.some(
+    (item) => item.missingBaseline,
+  );
 
   return (
     <section className={`space-y-3 ${className ?? ""}`} aria-labelledby="reassessment-title">
@@ -194,6 +210,26 @@ export function ReassessmentPanel({
             {data.stageStatus === "completed" ? "阶段已完成" : "当前阶段"}
           </span>
         </div>
+
+        {backfilledBaselines.length > 0 ? (
+          <ul className="mt-3 space-y-2 rounded-xl bg-slate-50 px-3 py-2 text-[11px] leading-5 text-slate-600">
+            {backfilledBaselines.map((item) => (
+              <li key={item.competencyId}>
+                <p>
+                  · {item.competencyName} · {item.level} ·{" "}
+                  <span className="font-semibold text-slate-800">
+                    {baselineOriginLabel(item.origin)}
+                  </span>
+                </p>
+                {item.origin === "capability_assessment" ? null : (
+                  <p className="mt-0.5 pl-3 text-slate-500">
+                    {backfilledBaselineCopy(item.level)}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : null}
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button
@@ -221,12 +257,35 @@ export function ReassessmentPanel({
         {actionNote ? (
           <div className={`mt-3 rounded-xl px-3 py-2 text-[11px] leading-5 ${actionNote.tone === "success" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`} role={actionNote.tone === "error" ? "alert" : "status"}>
             <p>{actionNote.text}</p>
-            {actionReasons.length > 0 ? (
+            {actionReasonDetails.length > 0 ? (
               <ul className="mt-1 space-y-1">
-                {actionReasons.map((reason) => (
-                  <li key={reason}>· {reason}</li>
+                {actionReasonDetails.map((item) => (
+                  <li key={item.text}>· {item.text}</li>
                 ))}
               </ul>
+            ) : null}
+            {actionHasMissingBaseline ? (
+              <Link
+                href="/ability-growth#capability-calibration"
+                className="mt-2 inline-flex h-8 items-center rounded-lg bg-slate-950 px-3 text-[11px] font-semibold text-white"
+              >
+                去补能力校准
+              </Link>
+            ) : actionReasonDetails.length > 0 ? (
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Link
+                  href="/daily-tasks"
+                  className="inline-flex h-8 items-center rounded-lg bg-slate-950 px-3 text-[11px] font-semibold text-white"
+                >
+                  去完成任务
+                </Link>
+                <Link
+                  href="/career-gap"
+                  className="inline-flex h-8 items-center rounded-lg border border-amber-200 bg-white px-3 text-[11px] font-semibold text-amber-900"
+                >
+                  看看还差什么
+                </Link>
+              </div>
             ) : null}
             {gapRecalculated && !workspaceRefreshed ? (
               <button
@@ -249,7 +308,7 @@ export function ReassessmentPanel({
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Link
-              href="/ability-growth"
+              href="/ability-growth#capability-calibration"
               className="rounded-lg bg-slate-950 px-3 py-1.5 text-[11px] font-semibold text-white"
             >
               查看能力与复评
@@ -272,7 +331,11 @@ export function ReassessmentPanel({
         <div className="rounded-2xl border border-slate-200 bg-white/80 px-4 py-3 text-xs leading-6 text-slate-700">
           <div className="flex flex-wrap items-center gap-2">
             <p className="font-semibold text-slate-900">
-              {lastResult.status === "completed" ? "最近一次复评：已更新能力等级" : "最近一次复评：证据不足，未改等级"}
+              {lastResult.status === "completed"
+                ? "最近一次复评：已更新能力等级"
+                : lastHasMissingBaseline
+                  ? "最近一次复评：缺起点等级，未改等级"
+                  : "最近一次复评：证据不足，未改等级"}
             </p>
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
               {lastResult.trigger === "auto" ? "自动触发" : "手动申请"}
@@ -283,21 +346,56 @@ export function ReassessmentPanel({
           </p>
           {lastResult.results.length > 0 ? (
             <ul className="mt-2 space-y-1">
-              {lastResult.results.map((item) => (
-                <li key={item.competencyId}>
-                  · {item.competencyName}：{levelLabel[item.beforeLevel] ?? item.beforeLevel} →{" "}
-                  {levelLabel[item.afterLevel] ?? item.afterLevel}
-                  {item.rationale ? <span className="text-slate-500">（{item.rationale}）</span> : null}
-                </li>
-              ))}
+              {lastResult.results.map((item) => {
+                const origin = backfilledBaselines.find(
+                  (baseline) => baseline.competencyId === item.competencyId,
+                );
+                return (
+                  <li key={item.competencyId}>
+                    · {item.competencyName}：{levelLabel[item.beforeLevel] ?? item.beforeLevel} →{" "}
+                    {levelLabel[item.afterLevel] ?? item.afterLevel}
+                    <span className="text-slate-500">
+                      （{origin
+                        ? baselineOriginLabel(origin.origin)
+                        : "你自己校准的"}
+                      {item.rationale ? `；${item.rationale}` : ""}）
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           ) : null}
-          {lastResult.insufficientReasons.length > 0 ? (
-            <ul className="mt-2 space-y-1 rounded-xl bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
-              {lastResult.insufficientReasons.map((reason) => (
-                <li key={reason}>· {reason}</li>
-              ))}
-            </ul>
+          {lastReasonDetails.length > 0 ? (
+            <div className="mt-2 space-y-2 rounded-xl bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+              <ul className="space-y-1">
+                {lastReasonDetails.map((item) => (
+                  <li key={item.text}>· {item.text}</li>
+                ))}
+              </ul>
+              {lastHasMissingBaseline ? (
+                <Link
+                  href="/ability-growth#capability-calibration"
+                  className="inline-flex h-8 items-center rounded-lg bg-slate-950 px-3 text-[11px] font-semibold text-white"
+                >
+                  去补能力校准
+                </Link>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    href="/daily-tasks"
+                    className="inline-flex h-8 items-center rounded-lg bg-slate-950 px-3 text-[11px] font-semibold text-white"
+                  >
+                    去完成任务
+                  </Link>
+                  <Link
+                    href="/career-gap"
+                    className="inline-flex h-8 items-center rounded-lg border border-amber-200 bg-white px-3 text-[11px] font-semibold text-amber-900"
+                  >
+                    看看还差什么
+                  </Link>
+                </div>
+              )}
+            </div>
           ) : null}
           {lastResult.gapRecalculated ? (
             <p className="mt-2 text-[11px] text-emerald-700">

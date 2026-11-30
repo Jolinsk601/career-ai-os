@@ -4,8 +4,11 @@ import Link from "next/link";
 import { useMemo, useSyncExternalStore } from "react";
 
 import { BackButton } from "@/components/back-button";
+import { NeedsCalibrationBanner } from "@/components/needs-calibration-banner";
 import { ReassessmentPanel } from "@/components/reassessment-panel";
 import { withRequireAuth } from "@/components/require-auth";
+import { useReassessmentReadiness } from "@/hooks/use-reassessment-readiness";
+import { shouldBlockRoadmapStart } from "@/lib/reassessment-readiness";
 import { isCareerGapAnalysisCurrent } from "@/lib/career-gap-context";
 import {
   loadActiveTargetRoleProfile,
@@ -13,6 +16,7 @@ import {
   loadCareerGapAnalysis,
   loadCareerProfileCalibration,
   loadGrowthRecord,
+  loadGrowthRoadmap,
   loadSelectedCareerGoal,
   loadUserProfile,
   subscribeToCareerWorkspace,
@@ -33,6 +37,7 @@ function subscribeToCareerSession(onStoreChange: () => void): () => void {
 }
 
 function AbilityGrowthPage() {
+  const readiness = useReassessmentReadiness();
   const sessionSnapshot = useSyncExternalStore(
     subscribeToCareerSession,
     getCareerWorkspaceSnapshot,
@@ -93,7 +98,22 @@ function AbilityGrowthPage() {
           />
         ) : (
           <>
-            <ReassessmentPanel className="mt-6" />
+            <div id="capability-calibration" className="mt-6 space-y-3">
+              {readiness && readiness.needsCalibration.length > 0 ? (
+                <NeedsCalibrationBanner
+                  kind={
+                    shouldBlockRoadmapStart(
+                      loadGrowthRoadmap()?.roadmapStatus,
+                      readiness.needsCalibration,
+                    )
+                      ? "planning"
+                      : "executing"
+                  }
+                  items={readiness.needsCalibration}
+                />
+              ) : null}
+              <ReassessmentPanel />
+            </div>
             <AbilityGrowthContent abilityProfile={pageState.abilityProfile} />
           </>
         )}

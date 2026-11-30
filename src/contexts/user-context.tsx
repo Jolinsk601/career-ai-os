@@ -22,6 +22,11 @@ import {
   applyMergedAbilityLevels,
   workspacePayloadForPut,
 } from "@/lib/workspace-client-fields";
+import {
+  clearReassessmentReadiness,
+  parseReassessmentReadiness,
+  setWorkspaceReadiness,
+} from "@/lib/reassessment-readiness";
 import type {
   AuthSessionState,
   CareerWorkspaceSnapshot,
@@ -57,18 +62,31 @@ const UserContext = createContext<UserContextValue | null>(null);
 interface WorkspaceFetchResult {
   workspace: CareerWorkspaceSnapshot | null;
   revision: number;
+  readiness: ReturnType<typeof parseReassessmentReadiness>;
+}
+
+function applyReadinessFromPayload(payload: unknown): WorkspaceFetchResult["readiness"] {
+  const record =
+    typeof payload === "object" && payload !== null
+      ? (payload as Record<string, unknown>)
+      : {};
+  const readiness = parseReassessmentReadiness(record.reassessmentReadiness);
+  setWorkspaceReadiness(readiness);
+  return readiness;
 }
 
 async function fetchWorkspace(): Promise<WorkspaceFetchResult> {
   const response = await fetch("/api/user/workspace", { cache: "no-store" });
-  if (!response.ok) return { workspace: null, revision: 0 };
+  if (!response.ok) return { workspace: null, revision: 0, readiness: { backfilled: [], needsCalibration: [] } };
   const payload = (await response.json()) as {
     workspace?: CareerWorkspaceSnapshot | null;
     revision?: number;
+    reassessmentReadiness?: unknown;
   };
   return {
     workspace: payload.workspace ?? null,
     revision: typeof payload.revision === "number" ? payload.revision : 0,
+    readiness: applyReadinessFromPayload(payload),
   };
 }
 
@@ -76,7 +94,11 @@ async function fetchWorkspace(): Promise<WorkspaceFetchResult> {
 async function persistWorkspace(
   workspace: CareerWorkspaceSnapshot,
   revision: number | null,
-): Promise<{ status: "ok" | "conflict"; revision: number | null }> {
+): Promise<{
+  status: "ok" | "conflict";
+  revision: number | null;
+  readiness: ReturnType<typeof parseReassessmentReadiness>;
+}> {
   const response = await fetch("/api/user/workspace", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -92,13 +114,18 @@ async function persistWorkspace(
     return {
       status: "conflict",
       revision: typeof payload.revision === "number" ? payload.revision : null,
+      readiness: { backfilled: [], needsCalibration: [] },
     };
   }
   if (!response.ok) throw new Error("职业成长档案保存失败。");
-  const payload = (await response.json()) as { revision?: number };
+  const payload = (await response.json()) as {
+    revision?: number;
+    reassessmentReadiness?: unknown;
+  };
   return {
     status: "ok",
     revision: typeof payload.revision === "number" ? payload.revision : null,
+    readiness: applyReadinessFromPayload(payload),
   };
 }
 
@@ -175,10 +202,12 @@ export function UserProvider({ children }: { children: ReactNode }) {
     const payload = (await response.json()) as {
       workspace?: CareerWorkspaceSnapshot | null;
       revision?: number;
+      reassessmentReadiness?: unknown;
     };
     if (typeof payload.revision === "number") {
       revisionRef.current = payload.revision;
     }
+    applyReadinessFromPayload(payload);
     if (payload.workspace) {
       importCareerWorkspace(payload.workspace);
     }
@@ -225,14 +254,19 @@ export function UserProvider({ children }: { children: ReactNode }) {
       conflictStreakRef.current = 0;
 
       if (saved.revision !== null) revisionRef.current = saved.revision;
-      // PUT 只回版本号；服务端可能已把画像标签抬到校准等级，本地也对齐以免当前页停在旧值。
-      const current = exportCareerWorkspace();
-      const mergedProfile = applyMergedAbilityLevels(
-        current.userProfile,
-        current.careerProfileCalibration,
-      );
-      if (mergedProfile && mergedProfile !== current.userProfile) {
-        importCareerWorkspace({ ...current, userProfile: mergedProfile });
+      // PUT 只回版本号；服务端可能已把画像标签抬到校准等级，或刚补了复评基线。
+      if (saved.readiness.backfilled.length > 0) {
+        const remote = await fetchWorkspace();
+        if (remote.workspace) importCareerWorkspace(remote.workspace);
+      } else {
+        const current = exportCareerWorkspace();
+        const mergedProfile = applyMergedAbilityLevels(
+          current.userProfile,
+          current.careerProfileCalibration,
+        );
+        if (mergedProfile && mergedProfile !== current.userProfile) {
+          importCareerWorkspace({ ...current, userProfile: mergedProfile });
+        }
       }
     } finally {
       setIsSaving(false);
@@ -245,6 +279,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
     userRef.current = null;
     setUser(null);
     clearCareerWorkspace();
+    clearReassessmentReadiness();
     router.replace("/");
     router.refresh();
   }, [router, saveNow]);

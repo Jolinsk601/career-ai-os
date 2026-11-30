@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { BackButton } from "@/components/back-button";
 import { CapabilityAssessmentPanel } from "@/components/capability-assessment-panel";
@@ -11,6 +11,7 @@ import {
   isCareerGapAnalysisContextEqual,
 } from "@/lib/career-gap-context";
 import {
+  getCareerWorkspaceSnapshot,
   loadActiveTargetRoleProfile,
   loadCareerGapAnalysis,
   loadCareerProfileCalibration,
@@ -22,7 +23,9 @@ import {
   saveCareerProfileCalibration,
   saveGrowthRoadmap,
   saveUserProfile,
+  subscribeToCareerWorkspace,
 } from "@/lib/career-session-storage";
+import { applyMergedAbilityLevels } from "@/lib/workspace-client-fields";
 import {
   formatRoleNameForDisplay,
   isSupportedCareerGoal,
@@ -79,7 +82,16 @@ const gapLevelStyles: Record<GapLevel, string> = {
   none: "text-emerald-700",
 };
 
+function subscribeToCareerSession(onStoreChange: () => void): () => void {
+  return subscribeToCareerWorkspace(onStoreChange);
+}
+
 function CareerGapPage() {
+  const sessionSnapshot = useSyncExternalStore(
+    subscribeToCareerSession,
+    getCareerWorkspaceSnapshot,
+    () => "",
+  );
   const [pageState, setPageState] = useState<GapPageState>({
     status: "loading",
   });
@@ -115,6 +127,8 @@ function CareerGapPage() {
       }
 
       const calibration = loadCareerProfileCalibration();
+      const mergedProfile =
+        applyMergedAbilityLevels(profile, calibration) ?? profile;
       const expectedContext = createCareerGapAnalysisContext(
         targetRoleProfile,
         calibration,
@@ -134,7 +148,7 @@ function CareerGapPage() {
         setAnalysisError(null);
         setPageState({
           status: "ready",
-          profile,
+          profile: mergedProfile,
           goal,
           targetRoleProfile,
           calibration,
@@ -172,7 +186,7 @@ function CareerGapPage() {
         setAnalysisError(null);
         setPageState({
           status: "ready",
-          profile,
+          profile: mergedProfile,
           goal,
           targetRoleProfile,
           calibration,
@@ -185,7 +199,7 @@ function CareerGapPage() {
           setAnalysisError("Gap 分析更新失败");
           setPageState({
             status: "ready",
-            profile,
+            profile: mergedProfile,
             goal,
             targetRoleProfile,
             calibration,
@@ -200,6 +214,26 @@ function CareerGapPage() {
       isCancelled = true;
     };
   }, [retryToken]);
+
+  const liveWorkspace = useMemo(() => {
+    if (!sessionSnapshot || pageState.status !== "ready") return null;
+    const profile = loadUserProfile() ?? pageState.profile;
+    const calibration = loadCareerProfileCalibration();
+    const mergedProfile =
+      applyMergedAbilityLevels(profile, calibration) ?? profile;
+    const analysis = loadCareerGapAnalysis();
+    const nextAnalysis =
+      analysis &&
+      analysis.goalId === pageState.goal.goalId &&
+      analysis.targetRoleProfileId === pageState.targetRoleProfile.id
+        ? analysis
+        : pageState.analysis;
+    return {
+      profile: mergedProfile,
+      calibration,
+      analysis: nextAnalysis,
+    };
+  }, [sessionSnapshot, pageState]);
 
   const retryAnalysis = () => {
     setAnalysisError(null);
@@ -271,11 +305,13 @@ function CareerGapPage() {
               </div>
             ) : null}
             <GapAnalysisContent
-              profile={pageState.profile}
+              profile={liveWorkspace?.profile ?? pageState.profile}
               goal={pageState.goal}
               targetRoleProfile={pageState.targetRoleProfile}
-              calibration={pageState.calibration}
-              analysis={pageState.analysis}
+              calibration={
+                liveWorkspace ? liveWorkspace.calibration : pageState.calibration
+              }
+              analysis={liveWorkspace?.analysis ?? pageState.analysis}
               onCalibrationUpdated={async (calibration) => {
                 const previousState = pageState;
                 const profile = calibration.calibratedProfile;

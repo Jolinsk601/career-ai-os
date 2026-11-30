@@ -3,8 +3,11 @@
 import Link from "next/link";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { DataPrivacyNote } from "@/components/data-privacy-note";
+import { NeedsCalibrationBanner } from "@/components/needs-calibration-banner";
 import { ReassessmentPanel } from "@/components/reassessment-panel";
 import { UserAccountEntry } from "@/components/user-account-entry";
+import { useReassessmentReadiness } from "@/hooks/use-reassessment-readiness";
+import { shouldBlockRoadmapStart } from "@/lib/reassessment-readiness";
 
 import {
   createCareerGapAnalysisContext,
@@ -50,6 +53,7 @@ function getServerSessionSnapshot(): string {
 
 export function CareerHomeGate({ children }: CareerHomeGateProps) {
   const { isLoading, mode, syncNotice } = useUser();
+  const readiness = useReassessmentReadiness();
   const sessionSnapshot = useSyncExternalStore(
     subscribeToSessionStorage,
     getCareerWorkspaceSnapshot,
@@ -227,6 +231,22 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
         {syncNotice ? (
           <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800" role="status">
             {syncNotice} 如果本机的最近操作没有出现在下面的进度里，请刷新页面后重新做一次。
+          </div>
+        ) : null}
+
+        {readiness && readiness.needsCalibration.length > 0 && roadmap ? (
+          <div className="mt-4">
+            <NeedsCalibrationBanner
+              kind={
+                shouldBlockRoadmapStart(
+                  roadmap.roadmapStatus,
+                  readiness.needsCalibration,
+                )
+                  ? "planning"
+                  : "executing"
+              }
+              items={readiness.needsCalibration}
+            />
           </div>
         ) : null}
 
