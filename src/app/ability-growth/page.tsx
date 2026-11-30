@@ -17,6 +17,7 @@ import {
   loadUserProfile,
   subscribeToCareerWorkspace,
 } from "@/lib/career-session-storage";
+import { applyMergedAbilityLevels } from "@/lib/workspace-client-fields";
 import { formatRoleNameForDisplay } from "@/lib/supported-career-goal";
 import { buildAbilityProfile } from "@/services/ability-profile-service";
 import type { AbilityProfile } from "@/types/ability-profile";
@@ -58,7 +59,8 @@ function AbilityGrowthPage() {
     return {
       status: "ready",
       abilityProfile: buildAbilityProfile(
-        profile,
+        applyMergedAbilityLevels(profile, loadCareerProfileCalibration()) ??
+          profile,
         goal,
         loadGrowthRecord(),
         currentGapAnalysis,

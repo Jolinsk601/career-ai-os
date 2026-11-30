@@ -27,6 +27,7 @@ import type { UnsupportedRoleRequest } from "@/types/unsupported-role-request";
 import type { CareerWorkspaceSnapshot } from "@/types/user-data";
 import { DEFAULT_ROADMAP_ADJUSTMENT_POLICY } from "@/config/growth-roadmap";
 import { workspacePayloadForPut } from "@/lib/workspace-client-fields";
+import { alignProfileAbilityLevels } from "@/lib/workspace-server-fields";
 import {
   ensureUnknownReasoning,
   shouldFallbackToUnknown,
@@ -205,8 +206,13 @@ export function importCareerWorkspace(
       typeof workspace.careerGapAnalysis.updatedAt === "string"
         ? workspace.careerGapAnalysis
         : null;
+    const importedProfile =
+      alignProfileAbilityLevels(
+        workspace.userProfile,
+        workspace.careerProfileCalibration,
+      ) ?? workspace.userProfile;
     const values: Array<[string, unknown]> = [
-      [storageKeys.userProfile, workspace.userProfile],
+      [storageKeys.userProfile, importedProfile],
       [storageKeys.selectedCareerGoal, workspace.selectedCareerGoal],
       [storageKeys.careerGoalAnalysis, workspace.careerGoalAnalysis ?? null],
       [storageKeys.resumeProfileDraft, workspace.resumeProfileDraft],

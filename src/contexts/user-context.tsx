@@ -18,7 +18,10 @@ import {
   exportCareerWorkspace,
   importCareerWorkspace,
 } from "@/lib/career-session-storage";
-import { workspacePayloadForPut } from "@/lib/workspace-client-fields";
+import {
+  applyMergedAbilityLevels,
+  workspacePayloadForPut,
+} from "@/lib/workspace-client-fields";
 import type {
   AuthSessionState,
   CareerWorkspaceSnapshot,
@@ -222,6 +225,15 @@ export function UserProvider({ children }: { children: ReactNode }) {
       conflictStreakRef.current = 0;
 
       if (saved.revision !== null) revisionRef.current = saved.revision;
+      // PUT 只回版本号；服务端可能已把画像标签抬到校准等级，本地也对齐以免当前页停在旧值。
+      const current = exportCareerWorkspace();
+      const mergedProfile = applyMergedAbilityLevels(
+        current.userProfile,
+        current.careerProfileCalibration,
+      );
+      if (mergedProfile && mergedProfile !== current.userProfile) {
+        importCareerWorkspace({ ...current, userProfile: mergedProfile });
+      }
     } finally {
       setIsSaving(false);
     }

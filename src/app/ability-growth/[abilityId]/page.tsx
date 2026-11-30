@@ -16,6 +16,7 @@ import {
   loadUserProfile,
   subscribeToCareerWorkspace,
 } from "@/lib/career-session-storage";
+import { applyMergedAbilityLevels } from "@/lib/workspace-client-fields";
 import { formatRoleNameForDisplay } from "@/lib/supported-career-goal";
 import { buildAbilityProfile } from "@/services/ability-profile-service";
 import type { AbilityProfileItem } from "@/types/ability-profile";
@@ -59,7 +60,8 @@ export default function AbilityDetailPage() {
       ? gapAnalysis
       : null;
     const abilityProfile = buildAbilityProfile(
-      profile,
+      applyMergedAbilityLevels(profile, loadCareerProfileCalibration()) ??
+        profile,
       goal,
       loadGrowthRecord(),
       currentGapAnalysis,
