@@ -30,6 +30,30 @@ function joinUrl(base: string, path: string): string {
   return `${base.replace(/\/+$/, "")}${path}`;
 }
 
+/**
+ * OpenAI 兼容供应商的 endpoint 是完整地址；自建网关覆盖时只能替换
+ * origin，不能把 `http://gw` 和 `https://api.deepseek.com/chat/completions`
+ * 拼在一起（否则 fetch 直接 ERR_INVALID_URL）。
+ */
+function endpointPath(endpoint: string): string {
+  if (!/^https?:\/\//i.test(endpoint)) return endpoint;
+  try {
+    const url = new URL(endpoint);
+    return `${url.pathname}${url.search}`;
+  } catch {
+    return endpoint;
+  }
+}
+
+export function resolveOpenAICompatibleUrl(
+  baseUrl: string | null | undefined,
+  endpoint: string,
+): string {
+  const base = (baseUrl ?? "").trim();
+  if (!base) return endpoint;
+  return joinUrl(base, endpointPath(endpoint));
+}
+
 function extractJsonContent(
   providerLabel: string,
   content: string | null | undefined,
@@ -88,7 +112,7 @@ export class OpenAICompatibleProvider implements MeteredAIProvider {
     const { provider } = this.config;
     const response = await withNetworkRetry(
       () =>
-        fetch(joinUrl(this.options.baseUrl ?? "", this.config.endpoint), {
+        fetch(resolveOpenAICompatibleUrl(this.options.baseUrl, this.config.endpoint), {
           method: "POST",
           headers: {
             Authorization: `Bearer ${this.options.apiKey}`,

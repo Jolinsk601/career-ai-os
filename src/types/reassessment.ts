@@ -35,6 +35,11 @@ export interface ReassessmentRun {
   /** 仅 insufficient_evidence / failed 时非空，供前端解释。 */
   insufficientReasons: string[];
   gapRecalculated: boolean;
+  /**
+   * Gap 解释文案是否还是确定性兜底、需要按需重新生成。
+   * 复评不在当下调用模型（BUG-E2E-08），前端可提示“可重新生成解释”。
+   */
+  gapExplanationsPending?: boolean;
 }
 
 export interface ReassessmentState {

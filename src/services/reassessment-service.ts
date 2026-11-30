@@ -309,6 +309,7 @@ export const reassessmentService = {
       results: evaluation.results,
       insufficientReasons: evaluation.insufficientReasons,
       gapRecalculated,
+      gapExplanationsPending: gapRecalculated,
     };
 
     const nextWorkspace: CareerWorkspaceSnapshot = {
@@ -337,7 +338,11 @@ export const reassessmentService = {
     );
     const message =
       run.status === "completed"
-        ? `阶段复评完成：${run.results.filter((item) => item.delta > 0).length} 项能力升级，Gap 已${gapRecalculated ? "重新计算" : "保留原结果"}。`
+        ? `阶段复评完成：${run.results.filter((item) => item.delta > 0).length} 项能力升级，Gap 已${
+            gapRecalculated
+              ? "按新等级重新计算（解释文案可按需重新生成）"
+              : "保留原结果"
+          }。`
         : "当前证据不足，本次没有调整任何能力等级；补齐下面列出的证据后可再次申请。";
 
     return {
