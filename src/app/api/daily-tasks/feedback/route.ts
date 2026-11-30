@@ -53,6 +53,7 @@ export async function POST(request: Request): Promise<Response> {
           error: "AI_OUTPUT_INVALID",
           code: "AI_OUTPUT_INVALID",
           retryable: true,
+          reason: error.reason,
           message: error.message,
         },
         { status: 502 },
