@@ -14,6 +14,7 @@ import {
   loadGrowthRecord,
   loadSelectedCareerGoal,
   loadUserProfile,
+  subscribeToCareerWorkspace,
 } from "@/lib/career-session-storage";
 import { formatRoleNameForDisplay } from "@/lib/supported-career-goal";
 import { buildAbilityProfile } from "@/services/ability-profile-service";
@@ -29,8 +30,8 @@ type AbilityDetailState =
       ability: AbilityProfileItem;
     };
 
-function subscribeToCareerSession(): () => void {
-  return () => undefined;
+function subscribeToCareerSession(onStoreChange: () => void): () => void {
+  return subscribeToCareerWorkspace(onStoreChange);
 }
 
 export default function AbilityDetailPage() {

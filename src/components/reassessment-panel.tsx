@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { useUser } from "@/contexts/user-context";
+import { reassessmentWorkspaceSyncKey } from "@/lib/workspace-client-fields";
 import {
   ReassessmentApiError,
   describeNextAvailable,
@@ -11,6 +13,9 @@ import {
   requestReassessment,
   type ReassessmentStatus,
 } from "@/services/reassessment";
+
+/** 已应用到本地工作区的复评指纹，避免同一结果重复 GET workspace。 */
+let appliedReassessmentSyncKey: string | null = null;
 
 type PanelState =
   | { status: "loading" }
@@ -37,17 +42,35 @@ export function ReassessmentPanel({
   refreshToken?: number;
   className?: string;
 }) {
+  const { refreshWorkspaceFromServer } = useUser();
   const [state, setState] = useState<PanelState>({ status: "loading" });
   const [isRequesting, setIsRequesting] = useState(false);
   const [isDismissing, setIsDismissing] = useState(false);
   const [actionNote, setActionNote] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [actionReasons, setActionReasons] = useState<string[]>([]);
   const [gapRecalculated, setGapRecalculated] = useState(false);
+  const [workspaceRefreshed, setWorkspaceRefreshed] = useState(true);
+
+  const applyWorkspaceIfReassessmentChanged = useCallback(
+    async (data: ReassessmentStatus) => {
+      const syncKey = reassessmentWorkspaceSyncKey(data);
+      if (!syncKey || syncKey === appliedReassessmentSyncKey) return;
+      try {
+        await refreshWorkspaceFromServer();
+        appliedReassessmentSyncKey = syncKey;
+        setWorkspaceRefreshed(true);
+      } catch {
+        setWorkspaceRefreshed(false);
+      }
+    },
+    [refreshWorkspaceFromServer],
+  );
 
   const load = useCallback(async () => {
     try {
       const data = await fetchReassessmentStatus();
       setState({ status: "ready", data });
+      await applyWorkspaceIfReassessmentChanged(data);
     } catch (error) {
       if (error instanceof ReassessmentApiError) {
         if (
@@ -66,7 +89,7 @@ export function ReassessmentPanel({
         message: "暂时无法读取阶段复评状态，请稍后重试。",
       });
     }
-  }, []);
+  }, [applyWorkspaceIfReassessmentChanged]);
 
   useEffect(() => {
     // 放到下一个任务里执行，避免在 effect 内同步 setState 触发级联渲染。
@@ -205,7 +228,7 @@ export function ReassessmentPanel({
                 ))}
               </ul>
             ) : null}
-            {gapRecalculated ? (
+            {gapRecalculated && !workspaceRefreshed ? (
               <button
                 type="button"
                 onClick={() => window.location.reload()}

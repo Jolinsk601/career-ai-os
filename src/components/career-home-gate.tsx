@@ -12,7 +12,6 @@ import {
 } from "@/lib/career-gap-context";
 import {
   getCareerWorkspaceSnapshot,
-  careerWorkspaceChangeEvent,
   loadAbilityProgress,
   loadCareerGapAnalysis,
   loadCareerProfileCalibration,
@@ -22,6 +21,7 @@ import {
   loadResumeProfileDraft,
   loadSelectedCareerGoal,
   loadUserProfile,
+  subscribeToCareerWorkspace,
 } from "@/lib/career-session-storage";
 import { getRoadmapCurrentDay } from "@/lib/growth-roadmap-planning";
 import { formatRoleNameForDisplay } from "@/lib/supported-career-goal";
@@ -40,12 +40,7 @@ const careerStateLabels: Record<CareerState, string> = {
 };
 
 function subscribeToSessionStorage(onStoreChange: () => void): () => void {
-  window.addEventListener("storage", onStoreChange);
-  window.addEventListener(careerWorkspaceChangeEvent, onStoreChange);
-  return () => {
-    window.removeEventListener("storage", onStoreChange);
-    window.removeEventListener(careerWorkspaceChangeEvent, onStoreChange);
-  };
+  return subscribeToCareerWorkspace(onStoreChange);
 }
 
 function getServerSessionSnapshot(): string {

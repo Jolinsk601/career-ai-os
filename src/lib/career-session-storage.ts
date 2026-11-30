@@ -26,6 +26,7 @@ import type { UserProfile } from "@/types/user-profile";
 import type { UnsupportedRoleRequest } from "@/types/unsupported-role-request";
 import type { CareerWorkspaceSnapshot } from "@/types/user-data";
 import { DEFAULT_ROADMAP_ADJUSTMENT_POLICY } from "@/config/growth-roadmap";
+import { workspacePayloadForPut } from "@/lib/workspace-client-fields";
 import {
   ensureUnknownReasoning,
   shouldFallbackToUnknown,
@@ -35,6 +36,19 @@ import type { CapabilityAssessmentSession } from "@/types/capability-assessment"
 
 export const careerWorkspaceChangeEvent = "career-os:workspace-change";
 let suppressWorkspaceChange = false;
+
+/** 让首页/能力页在工作区被服务端刷新后立刻重读等级和 Gap。 */
+export function subscribeToCareerWorkspace(
+  onStoreChange: () => void,
+): () => void {
+  if (typeof window === "undefined") return () => undefined;
+  window.addEventListener("storage", onStoreChange);
+  window.addEventListener(careerWorkspaceChangeEvent, onStoreChange);
+  return () => {
+    window.removeEventListener("storage", onStoreChange);
+    window.removeEventListener(careerWorkspaceChangeEvent, onStoreChange);
+  };
+}
 
 const storageKeys = {
   userProfile: "career-ai-os:user-profile:v1",
@@ -143,7 +157,8 @@ export function getCareerWorkspaceSnapshot(): string {
 export function exportCareerWorkspace(): CareerWorkspaceSnapshot {
   const userProfile = loadUserProfile();
   const selectedCareerGoal = loadSelectedCareerGoal();
-  return {
+  // reassessment 是服务端字段，导出时去掉，避免随后 PUT 带回旧值。
+  return workspacePayloadForPut({
     userProfile,
     selectedCareerGoal,
     careerGoalAnalysis: loadCareerGoalAnalysis(),
@@ -165,7 +180,7 @@ export function exportCareerWorkspace(): CareerWorkspaceSnapshot {
     targetRoleProfiles: loadTargetRoleProfiles(),
     capabilityAssessmentSession: loadCapabilityAssessmentSession(),
     unsupportedRoleRequests: loadUnsupportedRoleRequests(),
-  };
+  });
 }
 
 export function importCareerWorkspace(
