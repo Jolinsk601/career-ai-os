@@ -2,6 +2,10 @@ import { userDataRepository } from "@/data/repository";
 import { requireCurrentUser } from "@/lib/auth";
 import { validateCareerGoalTransition } from "@/lib/career-goal-guard";
 import { mergeServerOwnedWorkspaceFields } from "@/lib/workspace-server-fields";
+import {
+  applyBaselineToWorkspace,
+  ensureReassessmentBaseline,
+} from "@/services/reassessment-baseline-service";
 import type { CareerWorkspaceSnapshot } from "@/types/user-data";
 
 export const runtime = "nodejs";
@@ -30,10 +34,13 @@ function readRevision(value: unknown): number | null {
 export async function GET(): Promise<Response> {
   try {
     const user = await requireCurrentUser();
-    const record = await userDataRepository.loadWorkspaceRecord(user.id);
+    // 读取时确定性补复评基线：旧账号有明确画像等级、但缺 assessed 校准状态时，
+    // 在这里补齐；没有明确等级的能力放进 needsCalibration 让前端引导校准。
+    const ensured = await ensureReassessmentBaseline(user.id);
     return Response.json({
-      workspace: record?.workspace ?? null,
-      revision: record?.revision ?? 0,
+      workspace: ensured.workspace,
+      revision: ensured.revision,
+      reassessmentReadiness: ensured.readiness,
     });
   } catch {
     return Response.json({ error: "请先登录。" }, { status: 401 });
@@ -67,11 +74,13 @@ export async function PUT(request: Request): Promise<Response> {
       previous?.workspace ?? null,
       body.workspace,
     );
+    // 保存时同样补基线：老用户不需要重新走校准就能复评。
+    const applied = applyBaselineToWorkspace(mergedWorkspace);
 
     const expectedRevision = readRevision(body.revision);
     const result = await userDataRepository.saveWorkspace(
       user.id,
-      mergedWorkspace,
+      applied.workspace,
       expectedRevision,
     );
     if (result.status === "conflict") {
@@ -85,7 +94,11 @@ export async function PUT(request: Request): Promise<Response> {
         { status: 409 },
       );
     }
-    return Response.json({ success: true, revision: result.revision });
+    return Response.json({
+      success: true,
+      revision: result.revision,
+      reassessmentReadiness: applied.readiness,
+    });
   } catch (error) {
     if (error instanceof Error && error.message === "UNAUTHORIZED") {
       return Response.json({ error: "请先登录。" }, { status: 401 });

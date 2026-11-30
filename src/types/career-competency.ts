@@ -123,6 +123,13 @@ interface BaseCompetencyEvaluation {
   reasoning: string;
   dimensionAssessments: DimensionAssessment[];
   evidence: Evidence[];
+  /**
+   * 复评基线来源。仅当该条评估不是用户亲自完成校准，而是服务端从画像等级
+   * 自动补齐时才有值；用户亲自校准/简历分域评估的结果不带该字段。
+   */
+  baselineSource?: "profile_backfill";
+  /** 补齐基线时画像等级的原始来源，便于审计与前端区分。 */
+  baselineOrigin?: "capability_assessment" | "resume_domain_assessment";
 }
 
 export interface AssessedCompetencyEvaluation

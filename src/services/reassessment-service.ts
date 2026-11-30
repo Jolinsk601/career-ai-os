@@ -17,6 +17,11 @@ import {
   type ManualEligibility,
 } from "@/lib/reassessment-policy";
 import type { CareerWorkspaceSnapshot } from "@/types/user-data";
+import {
+  applyBaselineToWorkspace,
+  ensureReassessmentBaseline,
+  type ReassessmentReadiness,
+} from "@/services/reassessment-baseline-service";
 import type {
   ReassessmentRun,
   ReassessmentState,
@@ -62,6 +67,15 @@ export interface ReassessmentStatusView {
   auto: { pending: boolean; lastAutoRunAt: string | null };
   reminder: ReturnType<typeof getReminderState>;
   lastResult: ReassessmentRun | null;
+  /** 复评基线：哪些能力需要先校准、哪些是服务端自动补齐的。 */
+  baseline: ReassessmentReadiness & {
+    backfilledBaselines: Array<{
+      competencyId: string;
+      competencyName: string;
+      level: string;
+      origin: string;
+    }>;
+  };
 }
 
 export interface ReassessmentRunResult {
@@ -76,7 +90,10 @@ export interface ReassessmentRunResult {
 
 export const reassessmentService = {
   async getStatus(userId: string, now = new Date()): Promise<ReassessmentStatusView> {
-    const record = await userDataRepository.loadWorkspaceRecord(userId);
+    const ensured = await ensureReassessmentBaseline(userId);
+    const record = ensured.workspace
+      ? { workspace: ensured.workspace, revision: ensured.revision }
+      : null;
     if (!record) {
       throw new ReassessmentError("NO_WORKSPACE", "还没有职业成长档案，无法复评。");
     }
@@ -101,6 +118,17 @@ export const reassessmentService = {
     }
 
     const stage = roadmap?.stages.find((item) => item.stageId === roadmap.currentStage) ?? null;
+    const backfilledBaselines = (
+      workspace.careerProfileCalibration?.abilityAssessments ?? []
+    )
+      .filter((assessment) => assessment.baselineSource === "profile_backfill")
+      .map((assessment) => ({
+        competencyId: assessment.competencyId,
+        competencyName: assessment.competency,
+        level: assessment.level ?? "Lv0",
+        origin: assessment.baselineOrigin ?? "profile_backfill",
+      }));
+
     return {
       stageId: stage?.stageId ?? null,
       stageStatus: stage?.status ?? null,
@@ -108,6 +136,10 @@ export const reassessmentService = {
       auto: { pending: autoPending, lastAutoRunAt: state.lastAutoRunAt },
       reminder: getReminderState({ roadmap, state }),
       lastResult: lastResult ?? null,
+      baseline: {
+        ...ensured.readiness,
+        backfilledBaselines,
+      },
     };
   },
 
@@ -163,7 +195,10 @@ export const reassessmentService = {
     if (!record) {
       throw new ReassessmentError("NO_WORKSPACE", "还没有职业成长档案，无法复评。");
     }
-    const workspace = record.workspace;
+    // 复评前先确定性补基线：旧账号缺 assessed 状态但有明确画像等级时，
+    // 直接以该等级为基线，而不是做完任务后回“未校准不能复评”。
+    const applied = applyBaselineToWorkspace(record.workspace);
+    const workspace = applied.workspace;
     const roadmap = workspace.growthRoadmap;
     if (!roadmap) {
       throw new ReassessmentError("NOT_ELIGIBLE", "当前没有可复评的成长路线。");
