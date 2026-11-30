@@ -4,6 +4,10 @@ import type { CareerProfileCalibration } from "@/types/career-profile";
 import type { CareerGoal } from "@/types/career-goal";
 import type { GrowthRoadmap } from "@/types/growth-roadmap";
 import type { UserProfile } from "@/types/user-profile";
+import {
+  getCareerCompetencyModel,
+  getCompetencies,
+} from "@/utils/careerCompetency";
 
 /**
  * 复评基线的“明确等级”定义（用户已确认的产品规则）。
@@ -92,16 +96,30 @@ function emptyCalibration(
   };
 }
 
+/**
+ * 能力中文名：优先已有记录，其次胜任力模型；都没有时用白话兜底，
+ * 不把英文编号直接展示给用户（BUG-E2E-07）。
+ */
 function competencyNameOf(
   competencyId: string,
   tags: readonly AbilityTag[],
   assessments: readonly AbilityAssessment[],
+  roleName?: string | null,
 ): string {
-  return (
+  const direct =
     assessments.find((item) => item.competencyId === competencyId)?.competency ??
-    tags.find((tag) => tag.competencyId === competencyId)?.name ??
-    competencyId
-  );
+    tags.find((tag) => tag.competencyId === competencyId)?.name;
+  if (direct) return direct;
+  if (roleName) {
+    const model = getCareerCompetencyModel(roleName);
+    const name = model
+      ? getCompetencies(model).find(
+          (item) => item.competencyId === competencyId,
+        )?.name
+      : null;
+    if (name) return name;
+  }
+  return "未命名能力";
 }
 
 /**
@@ -162,7 +180,12 @@ export function computeReassessmentBaseline(input: {
     if (!tag || !origin || !level) {
       needsCalibration.push({
         competencyId,
-        competencyName: competencyNameOf(competencyId, profile.abilityTags, base.abilityAssessments),
+        competencyName: competencyNameOf(
+          competencyId,
+          profile.abilityTags,
+          base.abilityAssessments,
+          input.goal?.roleName,
+        ),
         reason:
           tag?.source === "self-reported"
             ? "该能力只有问卷自述等级，不能作为复评基线，请先完成能力校准。"
@@ -174,6 +197,7 @@ export function computeReassessmentBaseline(input: {
       competencyId,
       profile.abilityTags,
       base.abilityAssessments,
+      input.goal?.roleName,
     );
     added.push({
       competencyId,

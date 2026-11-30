@@ -1,5 +1,10 @@
 import { buildDeterministicCareerGapAnalysis } from "@/lib/career-gap-deterministic";
 import {
+  createCareerGapAnalysisContext,
+  isCareerGapAnalysisContextEqual,
+  rebindCareerGapAnalysisContext,
+} from "@/lib/career-gap-context";
+import {
   levelRank,
   normalizeReassessmentState,
 } from "@/lib/reassessment-policy";
@@ -120,6 +125,26 @@ export function alignProfileAbilityLevels(
   return changed ? { ...profile, abilityTags } : profile;
 }
 
+/** 已评估能力的等级是否完全一致（补基线只加记录、不改等级）。 */
+function sameAssessedLevels(
+  previous: CareerProfileCalibration | null,
+  next: CareerProfileCalibration | null,
+): boolean {
+  const levels = (calibration: CareerProfileCalibration | null) =>
+    new Map(
+      (calibration?.abilityAssessments ?? [])
+        .filter(isAssessed)
+        .map((assessment) => [assessment.competencyId, assessment.level]),
+    );
+  const left = levels(previous);
+  const right = levels(next);
+  if (left.size !== right.size) return false;
+  for (const [competencyId, level] of left) {
+    if (right.get(competencyId) !== level) return false;
+  }
+  return true;
+}
+
 export function mergeServerOwnedWorkspaceFields(
   previous: CareerWorkspaceSnapshot | null,
   incoming: CareerWorkspaceSnapshot,
@@ -142,12 +167,43 @@ export function mergeServerOwnedWorkspaceFields(
         profile.goalId === incoming.selectedCareerGoal.goalId),
   );
   const serverRanReassessment = state.runs.length > 0;
+  const levelsChanged = !sameAssessedLevels(
+    previous?.careerProfileCalibration ?? null,
+    calibration,
+  );
+  const gapContextCurrent = Boolean(
+    careerGapAnalysis &&
+      activeTargetProfile &&
+      isCareerGapAnalysisContextEqual(
+        careerGapAnalysis.analysisContext,
+        createCareerGapAnalysisContext(activeTargetProfile, calibration),
+      ),
+  );
+  // 只有版本引用过期、等级没变（典型：补基线刷新了校准时间）→ 重绑即可，
+  // 保留原有数值与解释，不调模型（BUG-E2E-05）。
+  let gapRebound = false;
+  if (
+    careerGapAnalysis &&
+    !gapContextCurrent &&
+    !levelsChanged &&
+    !serverRanReassessment &&
+    incoming.selectedCareerGoal &&
+    activeTargetProfile
+  ) {
+    careerGapAnalysis = rebindCareerGapAnalysisContext(
+      careerGapAnalysis,
+      incoming.selectedCareerGoal.goalId,
+      activeTargetProfile,
+      calibration,
+    );
+    gapRebound = true;
+  }
   if (
     calibration &&
     userProfile &&
     incoming.selectedCareerGoal &&
     activeTargetProfile &&
-    (serverRanReassessment || levelChanged)
+    (serverRanReassessment || levelsChanged || (!gapContextCurrent && !gapRebound))
   ) {
     try {
       careerGapAnalysis = buildDeterministicCareerGapAnalysis({

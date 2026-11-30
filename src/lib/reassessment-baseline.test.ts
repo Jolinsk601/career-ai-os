@@ -396,3 +396,34 @@ test("补基线后旧页面保存不会覆盖基线等级与复评状态", () =>
   assert.equal(merged.reassessment.runs.length, 1);
   assert.equal(merged.reassessment.lastAutoRunStageId, "stage-1");
 });
+
+test("需要校准名单用中文能力名，不暴露英文编号；查不到名字时用白话兜底", () => {
+  const profile = legacyProfile() as { abilityTags: unknown[] };
+  profile.abilityTags = [];
+  const result = computeReassessmentBaseline({
+    profile: profile as never,
+    goal: goal(),
+    calibration: null,
+    roadmap: {
+      goalId: "g1",
+      roadmapStatus: "executing",
+      currentStage: "stage-1",
+      currentDay: 1,
+      stages: [
+        {
+          stageId: "stage-1",
+          title: "阶段 1",
+          startDay: 1,
+          endDay: 30,
+          relatedCompetencies: ["product-planning", "not-a-real-competency"],
+          status: "active",
+        },
+      ],
+    } as never,
+    now: NOW,
+  });
+  const names = result.needsCalibration.map((item) => item.competencyName);
+  assert.deepEqual(names, ["产品规划能力", "未命名能力"]);
+  assert.ok(!names.includes("product-planning"));
+  assert.ok(!names.includes("not-a-real-competency"));
+});

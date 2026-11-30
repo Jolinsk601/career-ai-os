@@ -1,6 +1,7 @@
 import "server-only";
 
 import { userDataRepository } from "@/data/repository";
+import { rebindCareerGapAnalysisContext } from "@/lib/career-gap-context";
 import {
   computeReassessmentBaseline,
   toReadiness,
@@ -38,8 +39,27 @@ export function applyBaselineToWorkspace(
   if (!result.changed || !result.calibration) {
     return { workspace, readiness: toReadiness(result), changed: false };
   }
+  // 补基线只新增 assessed 记录、不改等级，Gap 数值仍有效；但校准版本变了，
+  // 必须重绑 Gap 的版本引用，否则任务中心会判“还没有能力 Gap”（BUG-E2E-05）。
+  const goal = workspace.selectedCareerGoal;
+  const activeTargetProfile = (workspace.targetRoleProfiles ?? []).find(
+    (profile) => profile.isActive && (!goal || profile.goalId === goal.goalId),
+  );
+  const careerGapAnalysis =
+    workspace.careerGapAnalysis && goal && activeTargetProfile
+      ? rebindCareerGapAnalysisContext(
+          workspace.careerGapAnalysis,
+          goal.goalId,
+          activeTargetProfile,
+          result.calibration,
+        )
+      : workspace.careerGapAnalysis;
   return {
-    workspace: { ...workspace, careerProfileCalibration: result.calibration },
+    workspace: {
+      ...workspace,
+      careerProfileCalibration: result.calibration,
+      careerGapAnalysis,
+    },
     readiness: toReadiness(result),
     changed: true,
   };
