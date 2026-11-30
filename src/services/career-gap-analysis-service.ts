@@ -1,5 +1,4 @@
-import { calculateCareerMatchMetrics } from "@/lib/career-match-metrics";
-import { createCareerGapAnalysisContext } from "@/lib/career-gap-context";
+import { buildDeterministicCareerGapAnalysis } from "@/lib/career-gap-deterministic";
 import type { CareerGapAnalysis } from "@/types/career-analysis";
 import type { CareerGoal } from "@/types/career-goal";
 import type { CareerProfileCalibration } from "@/types/career-profile";
@@ -89,45 +88,27 @@ export class CareerGapAnalysisV1Service
     if (!targetRoleProfile) {
       throw new Error("CAREER_GAP_ACTIVE_JD_REQUIRED");
     }
-    const metrics = calculateCareerMatchMetrics(
+    // 数值一律由确定性规则算出（BUG-E2E-02）；模型只允许补文字解释。
+    const deterministic = buildDeterministicCareerGapAnalysis({
       userProfile,
       selectedCareerGoal,
       targetRoleProfile,
       calibration,
-    );
+    });
 
     const explanations = await requestGapExplanations(
-      metrics.abilityGaps.filter(
+      deterministic.abilityGaps.filter(
         (gap) => gap.assessmentStatus !== "unknown",
       ),
     );
-    const abilityGaps = metrics.abilityGaps.map((gap) => {
+    const abilityGaps = deterministic.abilityGaps.map((gap) => {
       const explanation = explanations.get(gap.competencyId);
       return explanation
         ? { ...gap, ...explanation, explanationSource: "deepseek" as const }
         : gap;
     });
 
-    const now = new Date().toISOString();
-    return {
-      calculationVersion: "v1.0-deterministic",
-      goalId: selectedCareerGoal.goalId,
-      targetRoleProfileId: targetRoleProfile.id,
-      targetRole: targetRoleProfile.targetRoleName,
-      overallGapScore: metrics.gapScore,
-      currentAbilities: metrics.currentAbilities,
-      requiredAbilities: metrics.requiredAbilities,
-      abilityGaps,
-      priorityOrder: metrics.priorityOrder,
-      summary: metrics.summary,
-      analyzedAt: now,
-      analysisContext: createCareerGapAnalysisContext(
-        targetRoleProfile,
-        calibration,
-      ),
-      createdAt: now,
-      updatedAt: now,
-    };
+    return { ...deterministic, abilityGaps };
   }
 }
 

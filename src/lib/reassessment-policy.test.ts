@@ -276,3 +276,53 @@ test("appendRun 更新触发时间并清空 running", () => {
   assert.equal(next.lastManualAt, NOW.toISOString());
   assert.equal(next.runs.length, 1);
 });
+
+test("同一批任务证据不会被重复用来升级（重跑不连跳）", () => {
+  const usedRun = {
+    runId: "reassess_1",
+    trigger: "auto",
+    stageId: "stage-1",
+    stageTitle: "阶段 1",
+    status: "completed",
+    startedAt: "2026-11-28T00:00:00.000Z",
+    completedAt: "2026-11-28T00:00:00.000Z",
+    results: [
+      {
+        competencyId: "c1",
+        competencyName: "产品规划能力",
+        beforeLevel: "Lv1",
+        afterLevel: "Lv2",
+        delta: 1,
+        rationale: "两个任务",
+        confidence: 0.8,
+        evidenceRefs: ["t1", "t2"],
+      },
+    ],
+    insufficientReasons: [],
+    gapRecalculated: true,
+  };
+  const state = { ...createEmptyReassessmentState(), runs: [usedRun] } as never;
+  const result = evaluateStageReassessment({
+    roadmap: roadmap(),
+    tasks: [
+      task("t1", "completed", "2026-11-27T00:00:00.000Z"),
+      task("t2", "completed", "2026-11-27T00:00:00.000Z"),
+    ],
+    calibration: calibration("Lv2"),
+    state,
+    now: NOW,
+  });
+  assert.equal(result.levelUpdates.length, 0);
+  assert.equal(result.status, "insufficient_evidence");
+  assert.match(result.insufficientReasons.join(" "), /0 个通过任务/);
+});
+
+test("等级更新不会把已升级的能力写回旧值", () => {
+  const updated = applyLevelUpdates(calibration("Lv3"), [
+    { competencyId: "c1", level: "Lv2" },
+  ]);
+  assert.equal(
+    (updated as { abilityAssessments: Array<{ level: string }> }).abilityAssessments[0]!.level,
+    "Lv3",
+  );
+});
