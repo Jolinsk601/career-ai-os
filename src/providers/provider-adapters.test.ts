@@ -164,3 +164,21 @@ test("HTTP 4xx 抛错且不重试成假成功", async () => {
   });
   await assert.rejects(() => adapter.generateJson(request), /HTTP 401/);
 });
+
+test("自建网关覆盖时只替换 origin，不把两段地址拼接", async () => {
+  const captured = mockFetch({
+    choices: [{ message: { content: '{"ok":true}' } }],
+    usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+  });
+  const adapter = createProviderAdapter(getProviderDefinition("deepseek")!, {
+    apiKey: "test-key",
+    model: "deepseek-chat",
+    baseUrl: "http://127.0.0.1:3399",
+  });
+  await adapter.generateJson({
+    systemPrompt: "s",
+    userPrompt: "u",
+    maxTokens: 100,
+  });
+  assert.equal(captured[0]!.url, "http://127.0.0.1:3399/chat/completions");
+});

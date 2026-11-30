@@ -14,71 +14,19 @@ export interface CareerGapAnalysisService {
   ): Promise<CareerGapAnalysis>;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readExplanationText(value: unknown, maxLength: number): string | null {
-  if (typeof value !== "string") return null;
-  const text = value.trim();
-  return text && Array.from(text).length <= maxLength ? text : null;
-}
-
-async function requestGapExplanations(
-  gaps: CareerGapAnalysis["abilityGaps"],
-): Promise<Map<string, {
-  reasoning: string;
-  evidenceSummary: string;
-  improvementStrategy: string;
-}>> {
-  try {
-    const response = await fetch("/api/career-gap/explain", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ gaps }),
-    });
-    if (!response.ok) return new Map();
-    const payload = (await response.json()) as unknown;
-    if (!isRecord(payload) || !Array.isArray(payload.explanations)) {
-      return new Map();
-    }
-    const allowedIds = new Set(gaps.map((gap) => gap.competencyId));
-    const explanations = new Map<string, {
-      reasoning: string;
-      evidenceSummary: string;
-      improvementStrategy: string;
-    }>();
-    for (const item of payload.explanations) {
-      if (!isRecord(item) || typeof item.competencyId !== "string") continue;
-      const reasoning = readExplanationText(item.reasoning, 160);
-      const evidenceSummary = readExplanationText(item.evidenceSummary, 100);
-      const improvementStrategy = readExplanationText(
-        item.improvementStrategy,
-        120,
-      );
-      if (
-        !allowedIds.has(item.competencyId) ||
-        !reasoning ||
-        !evidenceSummary ||
-        !improvementStrategy
-      ) continue;
-      explanations.set(item.competencyId, {
-        reasoning,
-        evidenceSummary,
-        improvementStrategy,
-      });
-    }
-    return explanations;
-  } catch (error) {
-    console.warn("[CareerGap] DeepSeek explanation unavailable", error);
-    return new Map();
-  }
-}
-
-/** Career Gap V1：确定性计算永远先完成，DeepSeek 解释失败时使用本地兜底。 */
-export class CareerGapAnalysisV1Service
-  implements CareerGapAnalysisService
-{
+/**
+ * Career Gap V1：只用确定性规则计算，**不调用任何模型**。
+ *
+ * 解释文案（reasoning / evidenceSummary / improvementStrategy）由
+ * `POST /api/career-gap/explain` 按需生成，走 AI Gateway 与既有额度/限流/用量记录。
+ *
+ * 2026-12-01（BUG-E2E-08）：这里原来用相对 URL `fetch("/api/career-gap/explain")`
+ * 在服务端自己请求自己。服务端没有页面 origin，相对 URL 在发出前就失败，
+ * 于是复评/简历校准永远拿不到新解释，却没有任何错误暴露。
+ * 设计结论：复评是确定性操作，不应在 GET/复评里静默消耗模型额度；
+ * 新等级的 Gap 先带确定性兜底解释落库，解释文案按需重新生成。
+ */
+export class CareerGapAnalysisV1Service implements CareerGapAnalysisService {
   async analyzeCareerGap(
     userProfile: UserProfile,
     selectedCareerGoal: CareerGoal,
@@ -88,29 +36,13 @@ export class CareerGapAnalysisV1Service
     if (!targetRoleProfile) {
       throw new Error("CAREER_GAP_ACTIVE_JD_REQUIRED");
     }
-    // 数值一律由确定性规则算出（BUG-E2E-02）；模型只允许补文字解释。
-    const deterministic = buildDeterministicCareerGapAnalysis({
+    return buildDeterministicCareerGapAnalysis({
       userProfile,
       selectedCareerGoal,
       targetRoleProfile,
       calibration,
     });
-
-    const explanations = await requestGapExplanations(
-      deterministic.abilityGaps.filter(
-        (gap) => gap.assessmentStatus !== "unknown",
-      ),
-    );
-    const abilityGaps = deterministic.abilityGaps.map((gap) => {
-      const explanation = explanations.get(gap.competencyId);
-      return explanation
-        ? { ...gap, ...explanation, explanationSource: "deepseek" as const }
-        : gap;
-    });
-
-    return { ...deterministic, abilityGaps };
   }
 }
 
-export const careerGapAnalysisV1Service =
-  new CareerGapAnalysisV1Service();
+export const careerGapAnalysisV1Service = new CareerGapAnalysisV1Service();
