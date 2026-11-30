@@ -48,6 +48,31 @@ export function isCareerGapAnalysisContextEqual(
   );
 }
 
+/**
+ * 把已有 Gap 的版本引用重绑到新的校准输入上（不重算数值）。
+ *
+ * 适用：补复评基线只新增 assessed 记录、等级没变（数值仍有效），但
+ * `calibration.analyzedAt` 变了会让任务中心判定“没有能力 Gap”（BUG-E2E-05）。
+ * 只在确定等级未变时使用；等级变了必须按确定性规则重算。
+ */
+export function rebindCareerGapAnalysisContext(
+  analysis: CareerGapAnalysis,
+  goalId: string,
+  targetRoleProfile: TargetRoleProfile,
+  calibration: CareerProfileCalibration | null | undefined,
+): CareerGapAnalysis {
+  const context = createCareerGapAnalysisContext(targetRoleProfile, calibration);
+  if (isCareerGapAnalysisContextEqual(analysis.analysisContext, context)) {
+    return analysis;
+  }
+  return {
+    ...analysis,
+    goalId,
+    targetRoleProfileId: targetRoleProfile.id,
+    analysisContext: context,
+  };
+}
+
 /** 判断一份已保存的 Gap 结果是否对应当前目标岗位与能力校准输入。 */
 export function isCareerGapAnalysisCurrent(
   analysis: CareerGapAnalysis | null | undefined,
