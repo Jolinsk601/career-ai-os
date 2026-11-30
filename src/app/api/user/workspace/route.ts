@@ -1,6 +1,7 @@
 import { userDataRepository } from "@/data/repository";
 import { requireCurrentUser } from "@/lib/auth";
 import { validateCareerGoalTransition } from "@/lib/career-goal-guard";
+import { mergeServerOwnedWorkspaceFields } from "@/lib/workspace-server-fields";
 import type { CareerWorkspaceSnapshot } from "@/types/user-data";
 
 export const runtime = "nodejs";
@@ -60,10 +61,17 @@ export async function PUT(request: Request): Promise<Response> {
       );
     }
 
+    // 复评状态/校准等级/Gap 是服务端算出来的：客户端整份快照可能早于自动复评，
+    // 直接覆盖会丢 lastAutoRunStageId 并让等级回退或连跳（BUG-E2E-01）。
+    const mergedWorkspace = mergeServerOwnedWorkspaceFields(
+      previous?.workspace ?? null,
+      body.workspace,
+    );
+
     const expectedRevision = readRevision(body.revision);
     const result = await userDataRepository.saveWorkspace(
       user.id,
-      body.workspace,
+      mergedWorkspace,
       expectedRevision,
     );
     if (result.status === "conflict") {

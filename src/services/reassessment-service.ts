@@ -170,12 +170,60 @@ export const reassessmentService = {
     }
     const state = loadState(workspace);
     const stage = roadmap.stages.find((item) => item.stageId === roadmap.currentStage);
+    const stageId = stage?.stageId ?? roadmap.currentStage;
+
+    // 幂等：同一阶段已复评过、且没有新增通过任务 → 不再跑一次（否则同一批证据会再升一级）。
+    const priorRun = state.runs.find(
+      (run) => run.stageId === stageId && run.status !== "failed",
+    );
+    if (priorRun) {
+      const stageTaskList = (workspace.dailyTasks ?? []).filter(
+        (task) => task.stageId === stageId && task.status !== "replaced",
+      );
+      const newPassed = countNewPassedTasks(
+        stageTaskList,
+        workspace.taskHistory ?? [],
+        state,
+      );
+      if (newPassed === 0) {
+        if (input.trigger === "auto" && state.lastAutoRunStageId !== stageId) {
+          // 旧数据可能丢了 lastAutoRunStageId：补写一次，避免每次 GET status 都重复判定。
+          const saved = await userDataRepository.saveWorkspace(
+            input.userId,
+            {
+              ...workspace,
+              reassessment: { ...state, lastAutoRunStageId: stageId },
+            },
+            input.expectedRevision ?? record.revision,
+          );
+          if (saved.status === "conflict") {
+            throw new ReassessmentError(
+              "WORKSPACE_CONFLICT",
+              "职业成长档案刚被其它页面更新，请刷新后重试。",
+            );
+          }
+        }
+        return {
+          run: priorRun,
+          summary: {
+            status: priorRun.status,
+            stageId,
+            runId: priorRun.runId,
+            results: priorRun.results,
+            insufficientReasons: priorRun.insufficientReasons,
+            gapRecalculated: false,
+            message: "该阶段已经复评过，且没有新增通过任务，本次不重复调整能力等级。",
+          },
+        };
+      }
+    }
 
     const evaluation = evaluateStageReassessment({
       roadmap,
       tasks: workspace.dailyTasks ?? [],
       calibration: workspace.careerProfileCalibration,
       now,
+      state,
     });
     const updatedCalibration = applyLevelUpdates(
       workspace.careerProfileCalibration,

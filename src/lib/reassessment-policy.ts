@@ -286,6 +286,8 @@ export function evaluateStageReassessment(input: {
   tasks: DailyTask[];
   calibration: CareerProfileCalibration | null;
   now?: Date;
+  /** 已有复评记录：同一任务不能重复当证据，避免重跑时连跳等级。 */
+  state?: ReassessmentState;
 }): StageEvaluation {
   const stage = input.roadmap.stages.find(
     (item) => item.stageId === input.roadmap.currentStage,
@@ -301,6 +303,11 @@ export function evaluateStageReassessment(input: {
   const assessments = input.calibration?.abilityAssessments ?? [];
   const byId = new Map(assessments.map((item) => [item.competencyId, item]));
   const tasks = stageTasks(input.roadmap, input.tasks);
+  const usedEvidence = new Set(
+    (input.state?.runs ?? [])
+      .filter((run) => run.stageId === stage.stageId)
+      .flatMap((run) => run.results.flatMap((item) => item.evidenceRefs)),
+  );
   const results: ReassessmentRun["results"] = [];
   const insufficientReasons: string[] = [];
   const levelUpdates: StageEvaluation["levelUpdates"] = [];
@@ -318,6 +325,7 @@ export function evaluateStageReassessment(input: {
     const evidenceTasks = tasks.filter(
       (task) =>
         task.status === "completed" &&
+        !usedEvidence.has(task.taskId) &&
         task.relatedAbilities.some(
           (ability) => ability.trim() === competencyName.trim(),
         ),
@@ -381,7 +389,12 @@ export function applyLevelUpdates(
     abilityAssessments: calibration.abilityAssessments.map((assessment) => {
       const next = byId.get(assessment.competencyId);
       if (!next) return assessment;
-      return { ...assessment, level: next } as typeof assessment;
+      // 等级只升不降：即使重复触发也不能把已升级的结果写回旧值。
+      const level =
+        levelRank(next) >= levelRank(assessment.level)
+          ? next
+          : assessment.level;
+      return { ...assessment, level } as typeof assessment;
     }),
     analyzedAt: new Date().toISOString(),
   };
