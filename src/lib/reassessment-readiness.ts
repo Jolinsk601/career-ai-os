@@ -31,8 +31,15 @@ export interface ReassessmentReadiness {
 export interface BackfilledBaseline {
   competencyId: string;
   competencyName: string;
+  /** 当前校准等级，升级后会变成新值。 */
   level: string;
   origin: string;
+  /**
+   * 补基线当时的等级。来源说明必须用这个，不能用升级后的 `level`
+   *（BUG-E2E-06：升到 Lv2 后仍写“画像里的 Lv2”）。
+   * 契约尚未必填时，解析结果可能为空，展示侧再用复评 beforeLevel 兜底。
+   */
+  baselineLevel: string | null;
 }
 
 export interface ReassessmentBaselineStatus extends ReassessmentReadiness {
@@ -101,6 +108,21 @@ export function parseReassessmentReadiness(
   return { backfilled, needsCalibration };
 }
 
+export function parseBackfilledBaseline(
+  value: unknown,
+): BackfilledBaseline | null {
+  const parsed = parseBackfillItem(value);
+  if (!parsed) return null;
+  const record = isRecord(value) ? value : {};
+  return {
+    competencyId: parsed.competencyId,
+    competencyName: parsed.competencyName,
+    level: parsed.level,
+    origin: parsed.origin,
+    baselineLevel: asTrimmedString(record.baselineLevel),
+  };
+}
+
 export function parseReassessmentBaselineStatus(
   value: unknown,
 ): ReassessmentBaselineStatus {
@@ -108,17 +130,8 @@ export function parseReassessmentBaselineStatus(
   const backfilledBaselines =
     isRecord(value) && Array.isArray(value.backfilledBaselines)
       ? value.backfilledBaselines.flatMap((item) => {
-          const parsed = parseBackfillItem(item);
-          return parsed
-            ? [
-                {
-                  competencyId: parsed.competencyId,
-                  competencyName: parsed.competencyName,
-                  level: parsed.level,
-                  origin: parsed.origin,
-                },
-              ]
-            : [];
+          const parsed = parseBackfilledBaseline(item);
+          return parsed ? [parsed] : [];
         })
       : [];
   return { ...readiness, backfilledBaselines };
@@ -132,6 +145,23 @@ export function baselineOriginLabel(origin: string): string {
 
 export function backfilledBaselineCopy(level: string): string {
   return `这项能力原来是按你画像里的 ${level} 记录的，系统已经把它作为复评起点。你做完的任务会算作证据。`;
+}
+
+/**
+ * 来源说明用的等级：优先 `baselineLevel`，没有时用这次复评的 beforeLevel，
+ * 再没有才退回当前 `level`（尚未升级时两者相同）。
+ */
+export function resolveBackfilledBaselineLevel(
+  item: Pick<BackfilledBaseline, "competencyId" | "level" | "baselineLevel">,
+  lastResult?: {
+    results: Array<{ competencyId: string; beforeLevel: string }>;
+  } | null,
+): string {
+  if (item.baselineLevel) return item.baselineLevel;
+  const beforeLevel = lastResult?.results.find(
+    (result) => result.competencyId === item.competencyId,
+  )?.beforeLevel;
+  return beforeLevel || item.level;
 }
 
 export function needsCalibrationCopy(

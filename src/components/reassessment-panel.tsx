@@ -8,6 +8,7 @@ import {
   backfilledBaselineCopy,
   baselineOriginLabel,
   explainInsufficientReason,
+  resolveBackfilledBaselineLevel,
 } from "@/lib/reassessment-readiness";
 import { reassessmentWorkspaceSyncKey } from "@/lib/workspace-client-fields";
 import {
@@ -223,7 +224,9 @@ export function ReassessmentPanel({
                 </p>
                 {item.origin === "capability_assessment" ? null : (
                   <p className="mt-0.5 pl-3 text-slate-500">
-                    {backfilledBaselineCopy(item.level)}
+                    {backfilledBaselineCopy(
+                      resolveBackfilledBaselineLevel(item, lastResult),
+                    )}
                   </p>
                 )}
               </li>

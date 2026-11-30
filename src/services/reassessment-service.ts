@@ -74,6 +74,7 @@ export interface ReassessmentStatusView {
       competencyName: string;
       level: string;
       origin: string;
+      baselineLevel: string;
     }>;
   };
 }
@@ -122,12 +123,20 @@ export const reassessmentService = {
       workspace.careerProfileCalibration?.abilityAssessments ?? []
     )
       .filter((assessment) => assessment.baselineSource === "profile_backfill")
-      .map((assessment) => ({
-        competencyId: assessment.competencyId,
-        competencyName: assessment.competency,
-        level: assessment.level ?? "Lv0",
-        origin: assessment.baselineOrigin ?? "profile_backfill",
-      }));
+      .map((assessment) => {
+        const currentLevel = assessment.level ?? "Lv0";
+        const beforeLevel = lastResult?.results.find(
+          (item) => item.competencyId === assessment.competencyId,
+        )?.beforeLevel;
+        return {
+          competencyId: assessment.competencyId,
+          competencyName: assessment.competency,
+          level: currentLevel,
+          origin: assessment.baselineOrigin ?? "profile_backfill",
+          // 来源说明用补基线当时的等级，不用升级后的当前值（BUG-E2E-06）。
+          baselineLevel: beforeLevel ?? currentLevel,
+        };
+      });
 
     return {
       stageId: stage?.stageId ?? null,

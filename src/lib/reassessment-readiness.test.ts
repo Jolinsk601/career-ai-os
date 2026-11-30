@@ -12,6 +12,7 @@ const {
   needsCalibrationCopy,
   baselineOriginLabel,
   backfilledBaselineCopy,
+  resolveBackfilledBaselineLevel,
   isMissingBaselineReason,
   explainInsufficientReason,
   setWorkspaceReadiness,
@@ -62,10 +63,12 @@ test("解析复评 status.baseline：保留 backfilledBaselines", () => {
         competencyName: "产品规划能力",
         level: "Lv2",
         origin: "resume_domain_assessment",
+        baselineLevel: "Lv1",
       },
     ],
   });
   assert.equal(parsed.backfilledBaselines[0]?.level, "Lv2");
+  assert.equal(parsed.backfilledBaselines[0]?.baselineLevel, "Lv1");
   assert.equal(
     baselineOriginLabel(parsed.backfilledBaselines[0]!.origin),
     "系统根据你的画像等级补齐",
@@ -75,6 +78,51 @@ test("解析复评 status.baseline：保留 backfilledBaselines", () => {
     backfilledBaselineCopy("Lv1"),
     /画像里的 Lv1/,
   );
+});
+
+test("升级后的来源说明仍用基线等级，不用当前等级", () => {
+  const fromApi = parseReassessmentBaselineStatus({
+    backfilledBaselines: [
+      {
+        competencyId: "product-planning",
+        competencyName: "产品规划能力",
+        level: "Lv2",
+        origin: "resume_domain_assessment",
+        baselineLevel: "Lv1",
+      },
+    ],
+  }).backfilledBaselines[0]!;
+  assert.match(
+    backfilledBaselineCopy(resolveBackfilledBaselineLevel(fromApi)),
+    /画像里的 Lv1/,
+  );
+  assert.doesNotMatch(
+    backfilledBaselineCopy(resolveBackfilledBaselineLevel(fromApi)),
+    /画像里的 Lv2/,
+  );
+
+  const withoutField = parseReassessmentBaselineStatus({
+    backfilledBaselines: [
+      {
+        competencyId: "product-planning",
+        competencyName: "产品规划能力",
+        level: "Lv2",
+        origin: "resume_domain_assessment",
+      },
+    ],
+  }).backfilledBaselines[0]!;
+  assert.equal(withoutField.baselineLevel, null);
+  const fromBefore = resolveBackfilledBaselineLevel(withoutField, {
+    results: [
+      {
+        competencyId: "product-planning",
+        beforeLevel: "Lv1",
+      },
+    ],
+  });
+  assert.equal(fromBefore, "Lv1");
+  assert.match(backfilledBaselineCopy(fromBefore), /画像里的 Lv1/);
+  assert.equal(resolveBackfilledBaselineLevel(withoutField, null), "Lv2");
 });
 
 test("规划中有 needsCalibration 拦住开始执行；执行中不拦", () => {
