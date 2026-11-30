@@ -9,6 +9,7 @@ import { withRequireAuth } from "@/components/require-auth";
 import { useUser } from "@/contexts/user-context";
 import { isCareerGapAnalysisCurrent } from "@/lib/career-gap-context";
 import {
+  careerWorkspaceChangeEvent,
   loadActiveTargetRoleProfile,
   loadCareerGapAnalysis,
   loadCareerProfileCalibration,
@@ -169,6 +170,25 @@ function GrowthRoadmapPage() {
     void loadRoadmap();
     return () => {
       isCancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const syncAfterReassessment = () => {
+      setPageState((current) => {
+        if (current.status !== "ready") return current;
+        return {
+          ...current,
+          calibration: loadCareerProfileCalibration(),
+        };
+      });
+    };
+    window.addEventListener(careerWorkspaceChangeEvent, syncAfterReassessment);
+    return () => {
+      window.removeEventListener(
+        careerWorkspaceChangeEvent,
+        syncAfterReassessment,
+      );
     };
   }, []);
 

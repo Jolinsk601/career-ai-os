@@ -120,7 +120,10 @@ export interface CareerWorkspaceSnapshot {
    * 旧工作区没有该字段时按空数组兼容。
    */
   unsupportedRoleRequests?: UnsupportedRoleRequest[];
-  /** 阶段复评（方案 E）状态与历史；旧工作区没有该字段时按空状态兼容。 */
+  /**
+   * 阶段复评（方案 E）状态与历史；旧工作区没有该字段时按空状态兼容。
+   * 服务端权威字段：GET 可能带回，客户端 PUT 不得再提交该字段。
+   */
   reassessment?: ReassessmentState | null;
 }
 

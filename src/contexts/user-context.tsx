@@ -18,6 +18,7 @@ import {
   exportCareerWorkspace,
   importCareerWorkspace,
 } from "@/lib/career-session-storage";
+import { workspacePayloadForPut } from "@/lib/workspace-client-fields";
 import type {
   AuthSessionState,
   CareerWorkspaceSnapshot,
@@ -41,6 +42,11 @@ interface UserContextValue extends AuthSessionState {
   ): Promise<void>;
   logout(): Promise<void>;
   saveNow(): Promise<void>;
+  /**
+   * 复评后重拉服务端工作区，刷新本地能力等级和 Gap。
+   * 失败时抛错，调用方可以提示用户手动刷新。
+   */
+  refreshWorkspaceFromServer(): Promise<void>;
 }
 
 const UserContext = createContext<UserContextValue | null>(null);
@@ -71,7 +77,10 @@ async function persistWorkspace(
   const response = await fetch("/api/user/workspace", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ workspace, revision }),
+    body: JSON.stringify({
+      workspace: workspacePayloadForPut(workspace),
+      revision,
+    }),
   });
   if (response.status === 409) {
     const payload = (await response.json().catch(() => ({}))) as {
@@ -153,6 +162,24 @@ export function UserProvider({ children }: { children: ReactNode }) {
     },
     [hydrateAuthenticatedUser],
   );
+
+  const refreshWorkspaceFromServer = useCallback(async () => {
+    if (!userRef.current) return;
+    const response = await fetch("/api/user/workspace", { cache: "no-store" });
+    if (!response.ok) {
+      throw new Error("无法刷新职业成长档案。");
+    }
+    const payload = (await response.json()) as {
+      workspace?: CareerWorkspaceSnapshot | null;
+      revision?: number;
+    };
+    if (typeof payload.revision === "number") {
+      revisionRef.current = payload.revision;
+    }
+    if (payload.workspace) {
+      importCareerWorkspace(payload.workspace);
+    }
+  }, []);
 
   const saveNow = useCallback(async () => {
     if (!userRef.current) return;
@@ -263,7 +290,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          workspace: exportCareerWorkspace(),
+          workspace: workspacePayloadForPut(exportCareerWorkspace()),
           revision: revisionRef.current,
         }),
         keepalive: true,
@@ -282,6 +309,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
       syncNotice,
       completeAuthentication,
       logout,
+      refreshWorkspaceFromServer,
       saveNow,
     }),
     [
@@ -289,6 +317,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
       isLoading,
       isSaving,
       logout,
+      refreshWorkspaceFromServer,
       saveNow,
       syncNotice,
       user,
