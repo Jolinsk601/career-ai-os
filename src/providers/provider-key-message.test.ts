@@ -18,7 +18,7 @@ test("缺 DeepSeek 的 Key 时不能建议“改用 DeepSeek”（BUG-COPY-01）
 });
 
 test("缺其他供应商的 Key 时才建议改用 DeepSeek", () => {
-  for (const providerId of ["openai", "anthropic", "minimax", "openrouter", "gemini", "zhipu"]) {
+  for (const providerId of ["openai", "minimax", "openrouter", "gemini", "zhipu"]) {
     const message = buildMissingProviderKeyMessage(getProviderDefinition(providerId)!);
     assert.match(message, /临时改用 DeepSeek/, providerId);
     assert.equal(message.includes("联系管理员配置平台 Key"), false);

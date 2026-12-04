@@ -49,13 +49,13 @@ const request = {
 test("七家供应商都已登记，且默认模型可用", () => {
   assert.deepEqual(
     PROVIDER_DEFINITIONS.map((provider) => provider.id),
-    ["deepseek", "openai", "anthropic", "minimax", "openrouter", "gemini", "zhipu"],
+    ["deepseek", "openai", "minimax", "openrouter", "gemini", "zhipu"],
   );
   for (const provider of PROVIDER_DEFINITIONS) {
     assert.ok(isValidModelId(provider.defaultModel), provider.id);
     assert.ok(provider.docsUrl.startsWith("https://"), provider.id);
   }
-  assert.equal(isProviderId("claude"), false);
+  assert.equal(isProviderId("unknown-provider"), false);
   assert.equal(getProviderDefinition("minimax")?.protocol, "openai-chat");
 });
 
@@ -97,28 +97,6 @@ test("OpenAI / 智谱 / MiniMax / OpenRouter 的地址符合官方文档", async
     await adapter.generateJson(request);
     assert.equal(captured[0].url, expectedUrl, providerId);
   }
-});
-
-test("Anthropic 用 x-api-key + anthropic-version，并解析 content 数组", async () => {
-  const captured = mockFetch({
-    content: [{ type: "text", text: '{"ok":"claude"}' }],
-    usage: { input_tokens: 12, output_tokens: 8 },
-  });
-  const adapter = createProviderAdapter(getProviderDefinition("anthropic")!, {
-    apiKey: "anthropic-key",
-    model: "claude-sonnet-4-5-20250929",
-  });
-  const result = await adapter.generateJsonWithUsage(request);
-  assert.deepEqual(result.data, { ok: "claude" });
-  assert.deepEqual(result.usage, {
-    inputTokens: 12,
-    outputTokens: 8,
-    totalTokens: 20,
-  });
-  assert.equal(captured[0].url, "https://api.anthropic.com/v1/messages");
-  const headers = captured[0].init.headers as Record<string, string>;
-  assert.equal(headers["x-api-key"], "anthropic-key");
-  assert.equal(headers["anthropic-version"], "2023-06-01");
 });
 
 test("Gemini 用 x-goog-api-key 与 responseMimeType，解析 usageMetadata", async () => {

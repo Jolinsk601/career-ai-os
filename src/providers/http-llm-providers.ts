@@ -162,83 +162,6 @@ export class OpenAICompatibleProvider implements MeteredAIProvider {
   }
 }
 
-interface AnthropicResponse {
-  content?: Array<{ type?: string; text?: string }>;
-  usage?: { input_tokens?: number; output_tokens?: number };
-}
-
-export class AnthropicProvider implements MeteredAIProvider {
-  constructor(
-    private readonly provider: ProviderDefinition,
-    private readonly options: ProviderRuntimeOptions,
-  ) {}
-
-  async generateJson(request: GenerateJsonRequest): Promise<unknown> {
-    return (await this.generateJsonWithUsage(request)).data;
-  }
-
-  async generateJsonWithUsage({
-    systemPrompt,
-    userPrompt,
-    temperature = 0.2,
-    maxTokens = 1_400,
-  }: GenerateJsonRequest): Promise<GenerateJsonResult> {
-    const base = (this.options.baseUrl ?? "https://api.anthropic.com").replace(
-      /\/+$/,
-      "",
-    );
-    const response = await withNetworkRetry(
-      () =>
-        fetch(`${base}/v1/messages`, {
-          method: "POST",
-          headers: {
-            "x-api-key": this.options.apiKey,
-            "anthropic-version": "2023-06-01",
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            model: this.options.model,
-            max_tokens: maxTokens,
-            temperature,
-            system: systemPrompt,
-            messages: [{ role: "user", content: userPrompt }],
-          }),
-          cache: "no-store",
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        }),
-      {
-        maxRetries: MAX_NETWORK_RETRIES,
-        baseDelayMs: RETRY_BASE_DELAY_MS,
-        operationName: this.provider.label,
-      },
-    );
-
-    if (!response.ok) {
-      throw new Error(`${this.provider.label} 请求失败（HTTP ${response.status}）。`);
-    }
-
-    const payload = (await response.json()) as AnthropicResponse;
-    const text = (payload.content ?? [])
-      .filter((part) => part.type === "text" && typeof part.text === "string")
-      .map((part) => part.text)
-      .join("\n");
-    const inputTokens = parseTokenCount(payload.usage?.input_tokens);
-    const outputTokens = parseTokenCount(payload.usage?.output_tokens);
-    const usage = {
-      inputTokens,
-      outputTokens,
-      totalTokens:
-        inputTokens === null && outputTokens === null
-          ? null
-          : (inputTokens ?? 0) + (outputTokens ?? 0),
-    };
-    return {
-      data: extractJsonContent(this.provider.label, text, usage),
-      usage,
-    };
-  }
-}
-
 interface GeminiResponse {
   candidates?: Array<{
     content?: { parts?: Array<{ text?: string }> };
@@ -332,9 +255,6 @@ export function createProviderAdapter(
   provider: ProviderDefinition,
   options: ProviderRuntimeOptions,
 ): MeteredAIProvider {
-  if (provider.protocol === "anthropic-messages") {
-    return new AnthropicProvider(provider, options);
-  }
   if (provider.protocol === "gemini-generate") {
     return new GeminiProvider(provider, options);
   }

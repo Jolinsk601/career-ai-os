@@ -4,7 +4,6 @@
  * 接口地址与默认模型均按各家官方文档核对（2026-11）：
  * - DeepSeek  https://api-docs.deepseek.com/api/create-chat-completion/
  * - OpenAI    https://platform.openai.com/docs/api-reference/chat/create
- * - Anthropic https://docs.anthropic.com/en/api/messages
  * - MiniMax   https://platform.minimaxi.com/document 对话 ChatCompletion v2
  * - OpenRouter https://openrouter.ai/docs/api-reference/chat/send-chat-completion-request
  * - Gemini    https://ai.google.dev/api/generate-content
@@ -16,7 +15,6 @@
 export type ProviderId =
   | "deepseek"
   | "openai"
-  | "anthropic"
   | "minimax"
   | "openrouter"
   | "gemini"
@@ -24,7 +22,6 @@ export type ProviderId =
 
 export type ProviderProtocol =
   | "openai-chat"
-  | "anthropic-messages"
   | "gemini-generate";
 
 export interface ProviderModelOption {
@@ -70,18 +67,6 @@ export const PROVIDER_DEFINITIONS: readonly ProviderDefinition[] = [
     ],
   },
   {
-    id: "anthropic",
-    label: "Claude（Anthropic）",
-    protocol: "anthropic-messages",
-    docsUrl: "https://docs.anthropic.com/en/api/messages",
-    platformKeyEnv: null,
-    defaultModel: "claude-sonnet-4-5-20250929",
-    models: [
-      { id: "claude-sonnet-4-5-20250929", label: "Claude Sonnet 4.5" },
-      { id: "claude-haiku-4-5-20251001", label: "Claude Haiku 4.5" },
-    ],
-  },
-  {
     id: "minimax",
     label: "MiniMax",
     protocol: "openai-chat",
@@ -102,7 +87,6 @@ export const PROVIDER_DEFINITIONS: readonly ProviderDefinition[] = [
     defaultModel: "openai/gpt-4.1-mini",
     models: [
       { id: "openai/gpt-4.1-mini", label: "OpenAI GPT-4.1 mini" },
-      { id: "anthropic/claude-sonnet-4.5", label: "Claude Sonnet 4.5" },
       { id: "google/gemini-2.5-flash", label: "Gemini 2.5 Flash" },
     ],
   },
