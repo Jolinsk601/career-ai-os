@@ -1,36 +1,101 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 职引 Career OS
 
-## Getting Started
+> 基于 LLM 的职业成长系统（MVP）：告诉你离目标岗位还差什么、该学到什么程度、需要多久，并陪你每天推进。首期聚焦 **AI 产品经理** 岗位。
 
-First, run the development server:
+## 为什么做这个
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+我在转型学习 AI 产品经理时遇到两个痛点：
+
+1. **学什么、学到什么程度？** 知识体系庞杂，很难判断每项能力需要掌握到什么深度。
+2. **要学多久？** 缺少清晰的阶段规划，不知道多久才能达到岗位要求。
+
+市面上的课程和路线图大多是"一刀切"的，不会根据个人已有经验做差距分析。Career OS 从个人的简历与目标 JD 出发，生成个性化的成长路线，并通过每日任务和反馈评估形成闭环。
+
+## 产品闭环
+
+```mermaid
+flowchart LR
+    A[简历 / JD 解析] --> B[目标分析]
+    B --> C[能力差距分析]
+    C --> D[成长路线]
+    D --> E[每日任务]
+    E --> F[反馈评估]
+    F --> G{阶段晋级?}
+    G -- 否 --> E
+    G -- 是 --> D
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+| 模块 | 说明 |
+|---|---|
+| 简历 / JD 解析 | 支持 PDF、Word 及图片（OCR）格式的简历；解析目标岗位 JD |
+| 职业目标分析 | 结合个人背景推荐并分析职业目标 |
+| 能力差距分析 | 基于岗位胜任力模型逐项评估，给出证据与差距说明 |
+| 成长路线 | 按阶段规划学习路径与周期 |
+| 每日任务 & 反馈 | 生成可执行的每日任务，根据完成反馈评估能力成长 |
+| 职业教练 | 多轮对话，融合 RAG 知识问答 |
+| 模型设置 | 默认使用平台 DeepSeek，也可自填 OpenAI、Gemini、智谱 GLM、MiniMax、OpenRouter 等供应商的 Key |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 关键设计决策
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### 1. 确定性计算与模型生成分离
+能力打分、排序、阶段晋级必须**稳定可复现**——同一输入如果交给 LLM，结论可能不一致。因此这部分由确定性算法完成，LLM 只负责生成解释性内容和任务。
 
-## Learn More
+### 2. 能力评估分批并行
+一次性评估全部能力项时出现**批量退化**（大面积误判为"无证据"）。经对照实验确认后，改为按能力域分批（每批 3–5 项）并行评估。
 
-To learn more about Next.js, take a look at the following resources:
+### 3. 幻觉治理
+- **能力字典白名单**：模型只能在预定义的能力项内输出；
+- **基于结构化证据的状态判定**：能力是否"无法评估"只依据结构化证据裁决，不受模型措辞影响；
+- **输出结构校验**：校验 JSON 输出结构，异常时降级兜底。
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### 4. RAG 检索问答：宁可说不知道，也不编造
+- 99 张 AI 产品经理知识卡片，使用阿里云百炼 `text-embedding-v4`（512 维）向量化；
+- 余弦相似度检索 Top-K，低于相似度阈值的结果直接丢弃，避免"硬凑"引用；
+- 回答仅基于检索结果并校验引用来源，未命中时明确提示知识库未覆盖；
+- 建库与查询强制校验同一 Embedding 模型与维度。
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### 5. 调用成本与安全管控
+- 自建 AI 网关，区分游客 / 注册用户，实现每日调用配额、Token 预算与用量统计；
+- 登录、注册、AI 调用、附件上传分别限流，游客额外按 IP 限速；
+- 用户自填的 API Key 加密存储。
 
-## Deploy on Vercel
+## 技术栈
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- **前端 / 全栈**：Next.js 16、React 19、TypeScript、Tailwind CSS 4
+- **数据存储**：SQLite（better-sqlite3），支持切换 PostgreSQL
+- **大模型**：DeepSeek（默认），可接入 OpenAI、Gemini、智谱 GLM、MiniMax、OpenRouter
+- **Embedding**：阿里云百炼 text-embedding-v4
+- **文档解析**：pdf-parse、mammoth、word-extractor、tesseract.js（OCR）
+- **开发方式**：使用 AI Coding 工具辅助完成全栈开发
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## 本地运行
+
+```bash
+npm install
+cp .env.example .env.local   # 填写 DEEPSEEK_API_KEY 等配置
+npm run dev
+```
+
+打开 http://localhost:3000 。
+
+使用知识问答需额外配置 `DASHSCOPE_API_KEY`，并构建知识库索引：
+
+```bash
+npx tsx scripts/build-knowledge-index.ts
+```
+
+运行测试：
+
+```bash
+npm test
+```
+
+## 后续规划
+
+- 引入长期记忆机制，沉淀用户学习轨迹；
+- 自主任务规划，推进产品 Agent 化；
+- 扩展到更多目标岗位。
+
+## 截图
+
+<!-- TODO：补充产品截图，例如 docs/screenshots/career-gap.png -->
