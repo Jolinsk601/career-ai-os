@@ -65,10 +65,6 @@ export function UserAccountEntry() {
         账号与数据
       </Link>
       <span className="text-slate-300">·</span>
-      <Link href="/settings/ai-models" className="px-2 text-slate-500 hover:text-slate-800">
-        模型设置
-      </Link>
-      <span className="text-slate-300">·</span>
       <button
         type="button"
         onClick={() => void logout()}

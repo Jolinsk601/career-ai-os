@@ -6,7 +6,6 @@ import type { AIUsagePrincipal } from "@/types/ai-usage";
 import {
   DEFAULT_PROVIDER_ID,
   PROVIDER_DEFINITIONS,
-  buildMissingProviderKeyMessage,
   getProviderDefinition,
   hasPlatformKey,
   isProviderId,
@@ -16,7 +15,6 @@ import {
 } from "@/providers/model-catalog";
 import {
   SecretKeyNotConfiguredError,
-  decryptSecret,
   encryptSecret,
   isSecretStorageConfigured,
 } from "@/lib/secret-crypto";
@@ -167,106 +165,58 @@ export const aiModelSettingsService = {
     await userDataRepository.deleteProviderKey(userId, provider.id);
   },
 
-  /** 连通性测试专用：只解析指定供应商的 Key（用户 Key 优先，其次平台 Key）。 */
+  /**
+   * 只解析平台托管模型。不读取、不解密用户历史上保存的个人 API Key。
+   */
   async resolveRuntimeForProvider(
-    userId: string | null,
+    _userId: string | null,
     providerId: string,
-  ): Promise<{ provider: ProviderDefinition; model: string; apiKey: string; keySource: "platform" | "user" }> {
+  ): Promise<{ provider: ProviderDefinition; model: string; apiKey: string; keySource: "platform" }> {
     const provider = resolveProviderOrThrow(providerId);
-    const stored = userId
-      ? await userDataRepository.getProviderKey(userId, provider.id)
-      : null;
-    if (stored) {
-      let decrypted: string;
-      try {
-        decrypted = decryptSecret(stored.encryptedKey);
-      } catch {
-        throw new AIUsageError(
-          "KEY_STORAGE_UNAVAILABLE",
-          "已保存的 API Key 无法解密（主密钥可能已更换），请重新填写。",
-        );
-      }
-      const selection = userId
-        ? await userDataRepository.loadAiSettings(userId)
-        : null;
-      const model =
-        selection && selection.providerId === provider.id
-          ? resolveModelOrThrow(provider, selection.model)
-          : provider.defaultModel;
-      return { provider, model, apiKey: decrypted, keySource: "user" };
-    }
-    const platformKey = provider.platformKeyEnv
-      ? process.env[provider.platformKeyEnv]?.trim()
-      : "";
-    if (platformKey) {
-      return {
-        provider,
-        model: provider.defaultModel,
-        apiKey: platformKey,
-        keySource: "platform",
-      };
-    }
-    throw new AIUsageError(
-      "PROVIDER_KEY_MISSING",
-      buildMissingProviderKeyMessage(provider),
-    );
+    return resolvePlatformRuntime(provider);
   },
 
   /**
-   * 解析本次调用要用的供应商、模型与 Key。
-   * 平台 Key 缺失且用户没填 Key 时抛 PROVIDER_KEY_MISSING，
-   * 由路由层提示“去填写”，不做静默回退。
+   * 本次调用固定走环境变量托管的平台模型，并计入每日额度。
+   * 忽略用户保存的供应商选择和个人 API Key。
    */
-  async resolveRuntime(principal: AIUsagePrincipal): Promise<{
+  async resolveRuntime(
+    _principal: AIUsagePrincipal,
+  ): Promise<{
     provider: ProviderDefinition;
     model: string;
     apiKey: string;
-    keySource: "platform" | "user";
+    keySource: "platform";
   }> {
-    const selection =
-      principal.userType === "guest"
-        ? null
-        : await userDataRepository.loadAiSettings(principal.id);
-    const provider = selection
-      ? resolveProviderOrThrow(selection.providerId)
-      : getProviderDefinition(DEFAULT_PROVIDER_ID);
+    const provider = getProviderDefinition(DEFAULT_PROVIDER_ID);
     if (!provider) {
       throw new ModelSettingsError("INVALID_PROVIDER", "默认模型供应商不可用。");
     }
-    const model = selection
-      ? resolveModelOrThrow(provider, selection.model)
-      : provider.defaultModel;
-
-    if (principal.userType !== "guest") {
-      const stored = await userDataRepository.getProviderKey(
-        principal.id,
-        provider.id,
-      );
-      if (stored) {
-        let decrypted: string;
-        try {
-          decrypted = decryptSecret(stored.encryptedKey);
-        } catch {
-          throw new AIUsageError(
-            "KEY_STORAGE_UNAVAILABLE",
-            "已保存的 API Key 无法解密（主密钥可能已更换），请重新填写。",
-          );
-        }
-        return { provider, model, apiKey: decrypted, keySource: "user" };
-      }
-    }
-
-    const platformKey = provider.platformKeyEnv
-      ? process.env[provider.platformKeyEnv]?.trim()
-      : "";
-    if (platformKey) {
-      return { provider, model, apiKey: platformKey, keySource: "platform" };
-    }
-
-    // 用 AIUsageError 抛出：各 AI 路由已经统一拦它，不会静默回退到 mock 结果。
-    throw new AIUsageError(
-      "PROVIDER_KEY_MISSING",
-      buildMissingProviderKeyMessage(provider),
-    );
+    return resolvePlatformRuntime(provider);
   },
 };
+
+function resolvePlatformRuntime(provider: ProviderDefinition): {
+  provider: ProviderDefinition;
+  model: string;
+  apiKey: string;
+  keySource: "platform";
+} {
+  const platformKey = provider.platformKeyEnv
+    ? process.env[provider.platformKeyEnv]?.trim()
+    : "";
+  if (!platformKey) {
+    throw new AIUsageError(
+      "PROVIDER_KEY_MISSING",
+      "平台模型暂时不可用，请稍后再试。",
+    );
+  }
+  const envModel =
+    provider.id === "deepseek" ? process.env.DEEPSEEK_MODEL?.trim() : "";
+  return {
+    provider,
+    model: envModel || provider.defaultModel,
+    apiKey: platformKey,
+    keySource: "platform",
+  };
+}

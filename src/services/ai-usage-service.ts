@@ -70,8 +70,6 @@ function getDailyLimit(
   feature: AIUsageFeature,
 ): number | null {
   if (principal.userType === "developer") return null;
-  // 用户自填 Key 不占平台额度，只做小时级防滥用限速。
-  if (principal.keySource === "user") return null;
   void feature;
   return principal.userType === "guest"
     ? readPositiveInteger(
@@ -89,7 +87,6 @@ function getDailyTokenLimit(
   feature: AIUsageFeature,
 ): number | null {
   if (principal.userType === "developer") return null;
-  if (principal.keySource === "user") return null;
   void feature;
   return principal.userType === "guest"
     ? readPositiveInteger(

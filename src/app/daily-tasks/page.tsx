@@ -466,9 +466,9 @@ function DailyTasksPage() {
       );
       // 兜底规则（mock）不是 AI 评审：只提示，不判定通过、不写证据、不改任务状态。
       if (analysis.source === "mock") {
-        setErrorNeedsSettings(true);
+        setErrorNeedsSettings(false);
         setErrorMessage(
-          "本次结果由兜底规则生成，非 AI 评审：不会判定任务通过，也不会写入能力证据。请到模型设置检查 API Key 或平台额度后重新提交。",
+          "本次结果由兜底规则生成，非 AI 评审：不会判定任务通过，也不会写入能力证据。请稍后重新提交。",
         );
         return false;
       }
@@ -681,8 +681,8 @@ function DailyTasksPage() {
             <CenteredMessage
               title="AI 服务暂时不可用"
               description={pageState.message ?? "当前没有可用的模型或平台额度。"}
-              href="/settings/ai-models"
-              action="去模型设置"
+              href="/settings/account"
+              action="查看账号与数据"
               secondaryHref="/growth-roadmap"
               secondaryAction="返回成长路线"
             />
@@ -817,10 +817,10 @@ function DailyTasksContent({
           <p>{errorMessage}</p>
           {errorNeedsSettings ? (
             <Link
-              href="/settings/ai-models"
+              href="/settings/account"
               className="mt-3 inline-flex h-9 items-center rounded-xl bg-slate-950 px-4 text-xs font-semibold text-white"
             >
-              去模型设置填写 Key / 改用 DeepSeek
+              查看账号与数据
             </Link>
           ) : null}
           {errorNeedsLogin ? (

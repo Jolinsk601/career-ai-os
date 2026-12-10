@@ -96,9 +96,8 @@ export function describeAiError(error: unknown): AiErrorGuidance {
   switch (error.code) {
     case "PROVIDER_KEY_MISSING":
       return {
-        message:
-          "当前模型没有可用的 API Key，无法进行 AI 调用。请到模型设置填写你的 Key，或改用 DeepSeek 平台额度。",
-        needsModelSettings: true,
+        message: "平台模型暂时不可用，请稍后再试。",
+        needsModelSettings: false,
       };
     case "DAILY_LIMIT_REACHED":
       return {
@@ -107,9 +106,8 @@ export function describeAiError(error: unknown): AiErrorGuidance {
       };
     case "TOKEN_BUDGET_EXCEEDED":
       return {
-        message:
-          "今天的平台 AI 用量额度已用完。可以明天再试，或到模型设置填写你自己的 API Key 继续。",
-        needsModelSettings: true,
+        message: "今天的平台 AI 用量额度已用完，将于明日 00:00 自动恢复。",
+        needsModelSettings: false,
       };
     case "AI_USER_KEY_RATE_LIMITED":
       return {
@@ -118,9 +116,8 @@ export function describeAiError(error: unknown): AiErrorGuidance {
       };
     case "KEY_STORAGE_UNAVAILABLE":
       return {
-        message:
-          "已保存的 API Key 暂时无法解密，请到模型设置重新填写，或改用 DeepSeek 平台额度。",
-        needsModelSettings: true,
+        message: "平台模型暂时不可用，请稍后再试。",
+        needsModelSettings: false,
       };
     case "LOGIN_REQUIRED":
       return {
