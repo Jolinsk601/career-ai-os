@@ -1,3 +1,4 @@
+import { describeAiError, readAiClientError } from "@/lib/ai-client-error";
 import type { CareerProfileCalibration } from "@/types/career-profile";
 
 import type { CareerProfileCalibrationService } from "./career-profile-calibration-service";
@@ -65,36 +66,27 @@ class HttpCareerProfileCalibrationService
       method: "POST",
       body: formData,
     });
-    const payload = (await response.json()) as unknown;
     if (!response.ok) {
       if (response.status === 401) {
         throw new CareerProfileAuthenticationError();
       }
+      const aiError = await readAiClientError(response);
       if (
-        response.status === 429 &&
-        typeof payload === "object" &&
-        payload !== null &&
-        "error" in payload &&
-        (payload.error === "DAILY_LIMIT_REACHED" ||
-          payload.error === "TOKEN_BUDGET_EXCEEDED")
+        aiError.code === "DAILY_LIMIT_REACHED" ||
+        aiError.code === "TOKEN_BUDGET_EXCEEDED"
       ) {
-        const message =
-          "message" in payload && typeof payload.message === "string"
-            ? payload.message
-            : "今日AI分析次数已用完";
-        throw new CareerProfileUsageLimitError(payload.error, message);
+        throw new CareerProfileUsageLimitError(
+          aiError.code,
+          describeAiError(aiError).message,
+        );
       }
-      const message =
-        typeof payload === "object" &&
-        payload !== null &&
-        "error" in payload &&
-        typeof payload.error === "string"
-          ? payload.error
-          : "职业画像分析失败。";
-      throw new Error(message);
+      if (aiError.code === "UNAUTHORIZED" || aiError.code === "LOGIN_REQUIRED") {
+        throw new CareerProfileAuthenticationError();
+      }
+      throw new Error(describeAiError(aiError).message);
     }
 
-    return parseCalibration(payload);
+    return parseCalibration((await response.json()) as unknown);
   }
 }
 

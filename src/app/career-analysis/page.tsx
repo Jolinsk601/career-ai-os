@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { BackButton } from "@/components/back-button";
+import { describeAiError, isAiClientError } from "@/lib/ai-client-error";
 import {
   loadCareerGoalAnalysis,
   loadGrowthRoadmap,
@@ -36,6 +37,7 @@ export default function CareerAnalysisPage() {
   const [status, setStatus] = useState<PageStatus>("loading");
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [analysis, setAnalysis] = useState<CareerGoalAnalysis | null>(null);
+  const [failureMessage, setFailureMessage] = useState<string | null>(null);
   // 报告生成失败时用户可以在原地重试；递增这个计数器会重新触发下面的 effect。
   const [retryToken, setRetryToken] = useState(0);
   // 本次是否刚刚触发过一次新的报告生成（而不是直接读缓存）。无论游客还是已登录用户，
@@ -52,6 +54,7 @@ export default function CareerAnalysisPage() {
 
     const load = async () => {
       setStatus("loading");
+      setFailureMessage(null);
       const savedProfile = loadUserProfile();
       if (!savedProfile) {
         setStatus("missing-profile");
@@ -105,7 +108,16 @@ export default function CareerAnalysisPage() {
         setStatus("ready");
       } catch (loadError) {
         console.error("[CareerGoalAnalysis] 报告生成/校准失败：", loadError);
-        if (!isCancelled) setStatus("error");
+        if (!isCancelled) {
+          setFailureMessage(
+            isAiClientError(loadError)
+              ? describeAiError(loadError).message
+              : loadError instanceof Error && loadError.message
+                ? loadError.message
+                : describeAiError(loadError).message,
+          );
+          setStatus("error");
+        }
       }
     };
 
@@ -152,7 +164,8 @@ export default function CareerAnalysisPage() {
           <section className="mx-auto mt-24 max-w-xl rounded-[2rem] border border-white bg-white/80 p-8 text-center shadow-xl shadow-slate-200/60 backdrop-blur-xl">
             <h1 className="text-2xl font-semibold tracking-tight">报告生成失败</h1>
             <p className="mt-3 text-sm leading-7 text-slate-500">
-              生成职业发展分析报告时出现问题，不影响你已经完成的职业画像。可以重新生成，或者先跳过报告，直接查看目标推荐。
+              {failureMessage ??
+                "生成职业发展分析报告时出现问题。可以重新生成，或者先跳过报告。"}
             </p>
             <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
               <button

@@ -26,6 +26,67 @@ function parseTokenCount(value: unknown): number | null {
     : null;
 }
 
+const SAFE_PROVIDER_CODE = /^[A-Za-z0-9_.:-]{1,64}$/;
+
+/** 只保留厂商错误码，不把响应正文（可能含密钥片段）回传给用户。 */
+export function formatProviderHttpError(
+  label: string,
+  status: number,
+  code = "",
+): string {
+  const safeCode = SAFE_PROVIDER_CODE.test(code) ? code : "";
+  if (
+    status === 401 ||
+    status === 403 ||
+    safeCode === "invalid_api_key" ||
+    safeCode === "authentication_error"
+  ) {
+    return `${label} 鉴权失败（HTTP ${status}）。平台 API Key 被拒绝。`;
+  }
+  if (status === 402 || safeCode === "insufficient_quota") {
+    return `${label} 账户余额或额度不足（HTTP ${status}）。`;
+  }
+  if (status === 429 || safeCode === "rate_limit_exceeded") {
+    return `${label} 调用频率超限（HTTP ${status}）。`;
+  }
+  if (
+    (status === 400 || status === 404) &&
+    (safeCode === "model_not_found" || safeCode === "invalid_request_error")
+  ) {
+    return `${label} 模型或请求无效（HTTP ${status}${safeCode ? `，${safeCode}` : ""}）。当前模型名可能不可用。`;
+  }
+  return safeCode
+    ? `${label} 请求失败（HTTP ${status}，${safeCode}）。`
+    : `${label} 请求失败（HTTP ${status}）。`;
+}
+
+async function readProviderErrorCode(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as {
+      error?: { code?: unknown; type?: unknown } | string;
+    };
+    const error =
+      body && typeof body.error === "object" && body.error ? body.error : null;
+    const candidate =
+      error && typeof error.code === "string"
+        ? error.code
+        : error && typeof error.type === "string"
+          ? error.type
+          : "";
+    return SAFE_PROVIDER_CODE.test(candidate) ? candidate : "";
+  } catch {
+    return "";
+  }
+}
+
+async function providerHttpError(
+  response: Response,
+  label: string,
+): Promise<Error> {
+  const code = await readProviderErrorCode(response);
+  return new Error(formatProviderHttpError(label, response.status, code));
+}
+
 function joinUrl(base: string, path: string): string {
   return `${base.replace(/\/+$/, "")}${path}`;
 }
@@ -142,7 +203,7 @@ export class OpenAICompatibleProvider implements MeteredAIProvider {
     );
 
     if (!response.ok) {
-      throw new Error(`${provider.label} 请求失败（HTTP ${response.status}）。`);
+      throw await providerHttpError(response, provider.label);
     }
 
     const payload = (await response.json()) as OpenAICompatibleResponse;
@@ -222,7 +283,7 @@ export class GeminiProvider implements MeteredAIProvider {
     );
 
     if (!response.ok) {
-      throw new Error(`${this.provider.label} 请求失败（HTTP ${response.status}）。`);
+      throw await providerHttpError(response, this.provider.label);
     }
 
     const payload = (await response.json()) as GeminiResponse;

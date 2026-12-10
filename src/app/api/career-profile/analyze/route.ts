@@ -7,6 +7,7 @@ import {
 import { deepSeekCompetencyReasoner } from "@/services/deepseek-competency-reasoner";
 import { resumeAnalysisService } from "@/services/resume-analysis-service";
 import { extractResumeDocument } from "@/services/resume-document-extractor";
+import { httpStatusForAiCode } from "@/lib/ai-client-error";
 import { aiGateway } from "@/services/ai-gateway";
 import { AIUsageError } from "@/services/ai-usage-service";
 import { resolveAIUsagePrincipal } from "@/services/ai-usage-identity";
@@ -114,16 +115,18 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ calibration });
   } catch (error) {
     if (error instanceof AIUsageError) {
+      console.error(`[career-profile] ${error.code}`);
       return Response.json(
         { success: false, error: error.code, message: error.message },
-        { status: 429 },
+        { status: httpStatusForAiCode(error.code) },
       );
     }
     const message =
       error instanceof Error ? error.message : "职业画像分析失败。";
+    console.error(`[career-profile] ${message}`);
     const isConfigurationError = message.includes("DEEPSEEK_API_KEY");
     return Response.json(
-      { error: message },
+      { error: message, message },
       { status: isConfigurationError ? 503 : 422 },
     );
   }

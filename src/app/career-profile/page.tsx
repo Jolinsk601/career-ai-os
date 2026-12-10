@@ -54,10 +54,11 @@ type CareerProfilePageState =
   | { status: "missing-goal" }
   | { status: "missing-resume" }
   | { status: "auth-required" }
-  | { status: "error" }
+  | { status: "error"; message: string }
   | {
       status: "usage-limit";
       code: "DAILY_LIMIT_REACHED" | "TOKEN_BUDGET_EXCEEDED";
+      message: string;
     }
   | {
       status: "ready";
@@ -183,8 +184,14 @@ function CareerProfilePage() {
             error instanceof CareerProfileAuthenticationError
               ? { status: "auth-required" }
               : error instanceof CareerProfileUsageLimitError
-              ? { status: "usage-limit", code: error.code }
-              : { status: "error" },
+              ? { status: "usage-limit", code: error.code, message: error.message }
+              : {
+                  status: "error",
+                  message:
+                    error instanceof Error && error.message
+                      ? error.message
+                      : "简历分析失败。",
+                },
           );
         }
       }
@@ -237,7 +244,7 @@ function CareerProfilePage() {
         ) : pageState.status === "error" ? (
           <CenteredMessage
             title="简历分析失败"
-            description="请稍后重试。"
+            description={pageState.message}
             href="/"
             action="返回 职引"
           />
@@ -252,14 +259,10 @@ function CareerProfilePage() {
           <CenteredMessage
             title={
               pageState.code === "DAILY_LIMIT_REACHED"
-                ? "今日免费 AI 额度（30次）已用完，将于明日 00:00 自动恢复"
-                : "今日AI分析额度已用完"
+                ? "今日免费额度已用完"
+                : "今日 Token 额度已用完"
             }
-            description={
-              pageState.code === "DAILY_LIMIT_REACHED"
-                ? "今日免费 AI 额度（30次）已用完，将于明日 00:00 自动恢复"
-                : "请明天继续使用"
-            }
+            description={pageState.message}
             href="/"
             action="返回 职引"
           />

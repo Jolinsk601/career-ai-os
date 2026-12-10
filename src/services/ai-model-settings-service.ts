@@ -1,6 +1,7 @@
 import "server-only";
 
 import { userDataRepository } from "@/data/repository";
+import { PLATFORM_KEY_MISSING_MESSAGE } from "@/lib/ai-client-error";
 import { AIUsageError } from "@/services/ai-usage-service";
 import type { AIUsagePrincipal } from "@/types/ai-usage";
 import {
@@ -206,10 +207,7 @@ function resolvePlatformRuntime(provider: ProviderDefinition): {
     ? process.env[provider.platformKeyEnv]?.trim()
     : "";
   if (!platformKey) {
-    throw new AIUsageError(
-      "PROVIDER_KEY_MISSING",
-      "平台模型暂时不可用，请稍后再试。",
-    );
+    throw new AIUsageError("PROVIDER_KEY_MISSING", PLATFORM_KEY_MISSING_MESSAGE);
   }
   const envModel =
     provider.id === "deepseek" ? process.env.DEEPSEEK_MODEL?.trim() : "";

@@ -1,3 +1,4 @@
+import { readAiClientError } from "@/lib/ai-client-error";
 import { loadGrowthRoadmap } from "@/lib/career-session-storage";
 import { createStableId } from "@/lib/career-model-utils";
 import {
@@ -364,18 +365,7 @@ async function requestCareerGoalNarrative(
   });
 
   if (!response.ok) {
-    let message = "职业发展分析报告文案生成失败。";
-    try {
-      const payload = (await response.json()) as unknown;
-      if (isRecord(payload) && typeof payload.message === "string") {
-        message = payload.message;
-      } else if (isRecord(payload) && typeof payload.error === "string") {
-        message = payload.error;
-      }
-    } catch {
-      // 忽略解析失败，使用默认提示。
-    }
-    throw new Error(message);
+    throw await readAiClientError(response);
   }
 
   const payload = (await response.json()) as unknown;

@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { BackButton } from "@/components/back-button";
+import { messageFromAiPayload } from "@/lib/ai-client-error";
 import {
   loadActiveTargetRoleProfile,
   loadSelectedCareerGoal,
@@ -103,19 +104,7 @@ export default function JDAnalysisPage() {
       });
       const payload = (await response.json()) as unknown;
       if (!response.ok) {
-        const message =
-          typeof payload === "object" &&
-          payload !== null &&
-          "message" in payload &&
-          typeof payload.message === "string"
-            ? payload.message
-            : typeof payload === "object" &&
-                payload !== null &&
-                "error" in payload &&
-                typeof payload.error === "string"
-              ? payload.error
-              : "目标岗位画像生成失败，请稍后重试。";
-        throw new Error(message);
+        throw new Error(messageFromAiPayload(payload, response.status));
       }
 
       const analysis = parseAnalysis(payload);
