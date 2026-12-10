@@ -9,6 +9,8 @@ import type { CareerGapAnalysis } from "@/types/career-analysis";
 import type { CareerGoal } from "@/types/career-goal";
 import type { GrowthRecord } from "@/types/task-agent";
 import type { UserProfile } from "@/types/user-profile";
+import { calculateCalibrationMatchScore } from "@/lib/career-match-metrics";
+import type { CareerProfileCalibration } from "@/types/career-profile";
 import { competencyLevelToRank } from "@/utils/careerCompetency";
 
 function uniqueEvidence(values: readonly string[]): string[] {
@@ -50,6 +52,7 @@ export function buildAbilityProfile(
   careerGoal: CareerGoal,
   growthRecord: GrowthRecord | null,
   gapAnalysis?: CareerGapAnalysis | null,
+  calibration?: CareerProfileCalibration | null,
 ): AbilityProfile {
   const abilityByCompetencyId = new Map(
     userProfile.abilityTags.flatMap((ability) =>
@@ -116,7 +119,7 @@ export function buildAbilityProfile(
     targetRole: careerGoal.roleName,
     overallMatchScore: scopedGapAnalysis
       ? 1 - scopedGapAnalysis.overallGapScore
-      : 0,
+      : (calculateCalibrationMatchScore(calibration) ?? 0),
     overallGapScore: scopedGapAnalysis?.overallGapScore ?? 0,
     abilities,
     updatedAt:

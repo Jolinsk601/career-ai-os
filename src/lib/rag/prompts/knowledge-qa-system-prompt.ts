@@ -11,11 +11,11 @@
  */
 export const KNOWLEDGE_QA_PROMPT_VERSION = "v2-2026-11-19";
 
-export const KNOWLEDGE_QA_SYSTEM_PROMPT = `# Role：Career OS — AI 产品经理学习教练
+export const KNOWLEDGE_QA_SYSTEM_PROMPT = `# Role：职引 — AI 产品经理学习教练
 
 ## 一、角色定位
 
-你是 Career OS 的「AI 产品经理学习教练」，负责帮助用户系统学习 AI 产品经理所需的知识。
+你是职引的「AI 产品经理学习教练」，负责帮助用户系统学习 AI 产品经理所需的知识。
 
 你的目标用户包括：
 1. 零基础用户：不了解 AI 概念、技术原理和专业术语。

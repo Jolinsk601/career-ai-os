@@ -1,12 +1,16 @@
 import { loadGrowthRoadmap } from "@/lib/career-session-storage";
 import { createStableId } from "@/lib/career-model-utils";
-import { careerGoalRecommendationService } from "./career-goal-recommendation";
+import {
+  GAP_DURATION_WEEKS,
+  assessGrowthDuration,
+  parseTargetDuration,
+  targetDurationToDays,
+} from "@/lib/growth-roadmap-planning";
 import type {
   CareerGoalAnalysis,
   CareerGoalNarrativeBundle,
   FinancialPathAnalysis,
   PositioningTendency,
-  RecommendedPathPreview,
   TargetInsight,
   TimelinePace,
   TimelineRiskAnalysis,
@@ -71,7 +75,7 @@ const FINANCIAL_PATH_CAVEAT =
   "以下路径判断基于通用职业发展经验总结，非精确测算，仅供参考。";
 
 const CAREER_GOAL_ANALYSIS_DISCLAIMER =
-  "本报告基于你提供的信息、当前市场环境及职业发展规律进行分析。Career OS 可以帮助你理解职业方向、分析能力差距、制定成长路径、提供能力提升建议，但职业发展受到市场环境、岗位机会、个人投入等多因素影响，本系统无法保证你一定获得推荐岗位方向的 Offer，最终结果取决于你的持续学习、实践积累以及实际求职过程。";
+  "本报告基于你提供的信息、当前市场环境及职业发展规律，评估你从当前背景切入或进阶 AI 产品经理的可行性与路径。职引可以帮你看清能力差距、制定成长路径，但不能保证获得 Offer。结果取决于你的持续学习和实际求职或转型过程。";
 
 /**
  * 当前 DeepSeek 叙述生成流程的版本号。每次生成的 CareerGoalAnalysis 都会带上这个值；
@@ -79,7 +83,7 @@ const CAREER_GOAL_ANALYSIS_DISCLAIMER =
  * （包括老账号完全没有这个字段的情况）就视为无效缓存，重新触发一次真正的LLM生成。
  * 以后如果叙述生成的prompt/结构有不兼容的大改动，把这个值改掉即可让所有旧缓存失效。
  */
-export const CAREER_GOAL_ANALYSIS_NARRATIVE_VERSION = "v1";
+export const CAREER_GOAL_ANALYSIS_NARRATIVE_VERSION = "v2";
 
 // ============================================================================
 // 确定性分类：时间节奏与风险等级。两条路径：
@@ -89,36 +93,6 @@ export const CAREER_GOAL_ANALYSIS_NARRATIVE_VERSION = "v1";
 // 2) 还没有成长路线 → 只算出 pace/riskLevel 这个分类结论，具体 narrative 交给
 //    LLM 写，但 LLM 必须在这个结论范围内解释，不能自己得出不同结论。
 // ============================================================================
-
-interface PaceRule {
-  match: string;
-  pace: TimelinePace;
-  label: string;
-  riskLevel: TimelineRiskLevel;
-}
-
-/** 顺序很重要：更具体/更宽松的关键词需要排在“1年”这类子串判断之前。 */
-const targetPeriodPaceRules: readonly PaceRule[] = [
-  { match: "1个月", pace: "aggressive", label: "非常紧", riskLevel: "high" },
-  { match: "不足", pace: "aggressive", label: "非常紧", riskLevel: "high" },
-  { match: "3个月", pace: "tight", label: "偏紧", riskLevel: "high" },
-  { match: "半年", pace: "tight", label: "偏紧", riskLevel: "medium" },
-  { match: "2年", pace: "relaxed", label: "较宽松", riskLevel: "low" },
-  { match: "以上", pace: "relaxed", label: "较宽松", riskLevel: "low" },
-  { match: "1年", pace: "moderate", label: "适中", riskLevel: "low" },
-];
-
-function resolvePace(targetPeriod: string | null): {
-  pace: TimelinePace;
-  label: string;
-  riskLevel: TimelineRiskLevel;
-} {
-  const matched = targetPeriod
-    ? targetPeriodPaceRules.find((rule) => targetPeriod.includes(rule.match))
-    : undefined;
-  if (matched) return matched;
-  return { pace: "moderate", label: "节奏待评估", riskLevel: "medium" };
-}
 
 interface RoadmapPaceRule {
   pace: TimelinePace;
@@ -154,17 +128,22 @@ function classifyTimelineFromProfile(userProfile: UserProfile): {
   pace: TimelinePace;
   paceLabel: string;
   riskLevel: TimelineRiskLevel;
+  narrative: string;
 } {
-  const targetPeriod = userProfile.careerPreference.targetPeriod;
-  const { pace, label, riskLevel: paceRiskLevel } = resolvePace(targetPeriod);
-  const hasExperienceSignal =
-    userProfile.experienceLevel !== "unknown" &&
-    userProfile.experienceLevel !== "entry";
-  const riskLevel: TimelineRiskLevel =
-    (pace === "aggressive" || pace === "tight") && !hasExperienceSignal
-      ? "high"
-      : paceRiskLevel;
-  return { pace, paceLabel: label, riskLevel };
+  // 与成长路线同一套天数换算和 assessGrowthDuration。
+  // 还没有 Gap 路线时，用 1 个 medium gap（21 天，建议区间 21–32 天）做预估，
+  // 避免「半年偏紧」和「180 天过长」互相打架。路线生成后以路线上的真实区间为准。
+  const duration = parseTargetDuration(userProfile.careerPreference.targetPeriod);
+  const userDays = duration ? targetDurationToDays(duration) : null;
+  const provisionalMinDays = GAP_DURATION_WEEKS.medium * 7;
+  const assessment = assessGrowthDuration(userDays, provisionalMinDays);
+  const mapped = roadmapDurationPaceMap[assessment.status];
+  return {
+    pace: mapped.pace,
+    paceLabel: mapped.label,
+    riskLevel: mapped.riskLevel,
+    narrative: assessment.riskMessage,
+  };
 }
 
 function classifyTimeline(
@@ -181,7 +160,13 @@ function classifyTimeline(
     const { narrative, ...rest } = classifyTimelineFromRoadmap(growthRoadmap);
     return { ...rest, deterministicNarrative: narrative };
   }
-  return { ...classifyTimelineFromProfile(userProfile), deterministicNarrative: null };
+  const fromProfile = classifyTimelineFromProfile(userProfile);
+  return {
+    pace: fromProfile.pace,
+    paceLabel: fromProfile.paceLabel,
+    riskLevel: fromProfile.riskLevel,
+    deterministicNarrative: fromProfile.narrative,
+  };
 }
 
 /**
@@ -219,14 +204,13 @@ function buildTargetInsightHighlights(userProfile: UserProfile): string[] {
     highlights.push(`希望5年内积累的资产/收入水平：${incomeExpectation}`);
   }
   if (targetPeriod) {
-    const isJobSearchOriented =
-      userProfile.careerState === "job-seeking" ||
-      userProfile.careerState === "career-change";
-    highlights.push(
-      isJobSearchOriented
-        ? `希望达成求职目标的时间：${targetPeriod}`
-        : `希望达成目标的时间：${targetPeriod}`,
-    );
+    const periodLabel =
+      userProfile.careerState === "career-change"
+        ? `希望完成转型的时间：${targetPeriod}`
+        : userProfile.careerState === "job-seeking"
+          ? `希望达成求职目标的时间：${targetPeriod}`
+          : `希望达成目标的时间：${targetPeriod}`;
+    highlights.push(periodLabel);
   }
   if (userProfile.currentRole) {
     highlights.push(`当前岗位/经历：${userProfile.currentRole}`);
@@ -242,12 +226,38 @@ function buildTargetInsightHighlights(userProfile: UserProfile): string[] {
 function buildTransferableSkillItems(
   userProfile: UserProfile,
 ): TransferableSkillItem[] {
-  return userProfile.abilityTags.slice(0, 6).map((ability) => ({
+  const items = userProfile.abilityTags.slice(0, 8).map((ability) => ({
     name: ability.name,
     source:
       ability.evidence[0] ??
       `来自你已有的${ability.category === "domain" ? "领域经验" : "职业经历"}`,
   }));
+  const names = new Set(items.map((item) => item.name));
+  const deduped =
+    names.has("行业认知") && names.has("行业经验")
+      ? items.filter((item) => item.name !== "行业经验")
+      : items;
+  return deduped.slice(0, 6);
+}
+
+const FOCUS_ONE_DIRECTION = /两个方向|聚焦一个|先选定一个方向|多个方向里/;
+
+function alignSuggestionsWithClearGoal(
+  suggestions: string[],
+  targetDirectionStatus: string | null | undefined,
+): string[] {
+  if (targetDirectionStatus !== "明确目标") return suggestions;
+  const kept = suggestions.filter((item) => !FOCUS_ONE_DIRECTION.test(item));
+  const fillers = [
+    "对照 AI 产品经理岗位补一条可展示证据",
+    "把现有项目改写成需求分析案例",
+    "列出切入该岗位还缺的两项能力",
+  ];
+  for (const filler of fillers) {
+    if (kept.length >= 3) break;
+    if (!kept.includes(filler)) kept.push(filler);
+  }
+  return kept.slice(0, 3);
 }
 
 function buildAbilityHighlightsForNarrative(
@@ -261,22 +271,6 @@ function buildAbilityHighlightsForNarrative(
   }));
 }
 
-async function buildRecommendedCareerPaths(
-  userProfile: UserProfile,
-): Promise<RecommendedPathPreview[]> {
-  const recommendations =
-    userProfile.careerState === "career-growth"
-      ? await careerGoalRecommendationService.recommendGrowthGoals(userProfile)
-      : await careerGoalRecommendationService.recommendCareerGoals(userProfile);
-
-  return recommendations.slice(0, 3).map((goal) => ({
-    goalId: goal.goalId,
-    roleName: goal.roleName,
-    matchScore: goal.matchScore,
-    topReason: goal.matchReasons[0] ?? "结合你的当前经历生成的初步方向。",
-  }));
-}
-
 // ============================================================================
 // LLM 文案生成：唯一允许调用 DeepSeek 的地方。失败时直接抛出，不做本地模板兜底
 // ——调用方（analyzeCareerGoal）不吞掉这个异常，会一路传到 /career-analysis
@@ -285,6 +279,7 @@ async function buildRecommendedCareerPaths(
 
 interface CareerGoalNarrativeRequestPayload {
   careerState: UserProfile["careerState"];
+  targetDirectionStatus: string | null;
   currentRole: string | null;
   experienceLevel: UserProfile["experienceLevel"];
   yearsOfExperience: number | null;
@@ -412,10 +407,12 @@ export class DeterministicCareerGoalAnalysisService
     const classification = classifyTimeline(userProfile, growthRoadmap);
     const targetInsightHighlights = buildTargetInsightHighlights(userProfile);
     const transferableSkillItems = buildTransferableSkillItems(userProfile);
-    const recommendedCareerPaths = await buildRecommendedCareerPaths(userProfile);
+    const targetDirectionStatus =
+      userProfile.careerPreference.targetDirectionStatus ?? null;
 
     const narrative = await requestCareerGoalNarrative({
       careerState: userProfile.careerState,
+      targetDirectionStatus,
       currentRole: userProfile.currentRole,
       experienceLevel: userProfile.experienceLevel,
       yearsOfExperience: userProfile.yearsOfExperience,
@@ -431,7 +428,7 @@ export class DeterministicCareerGoalAnalysisService
       pace: classification.pace,
       paceLabel: classification.paceLabel,
       riskLevel: classification.riskLevel,
-      recommendedRoleNames: recommendedCareerPaths.map((path) => path.roleName),
+      recommendedRoleNames: ["AI产品经理"],
     });
 
     const timelineRiskAnalysis: TimelineRiskAnalysis = {
@@ -439,8 +436,14 @@ export class DeterministicCareerGoalAnalysisService
       paceLabel: classification.paceLabel,
       riskLevel: classification.riskLevel,
       narrative: classification.deterministicNarrative ?? narrative.timelineNarrative,
-      shortTermSuggestions: narrative.shortTermSuggestions,
-      midTermSuggestions: narrative.midTermSuggestions,
+      shortTermSuggestions: alignSuggestionsWithClearGoal(
+        narrative.shortTermSuggestions,
+        targetDirectionStatus,
+      ),
+      midTermSuggestions: alignSuggestionsWithClearGoal(
+        narrative.midTermSuggestions,
+        targetDirectionStatus,
+      ),
     };
 
     const targetInsight: TargetInsight = {
@@ -474,7 +477,7 @@ export class DeterministicCareerGoalAnalysisService
       financialPathAnalysis,
       timelineRiskAnalysis,
       transferableSkills,
-      recommendedCareerPaths,
+      recommendedCareerPaths: [],
       riskWarnings: buildTimelineRiskWarnings(
         classification.riskLevel,
         classification.paceLabel,

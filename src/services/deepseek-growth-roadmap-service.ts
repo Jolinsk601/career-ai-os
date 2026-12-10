@@ -154,7 +154,7 @@ export class DeepSeekGrowthRoadmapService {
   ): Promise<GrowthRoadmap> {
     const output = await this.provider.generateJson({
       systemPrompt: [
-        "你是 Career OS Growth Roadmap Agent 的文案表达层。确定性引擎已经完成周期、Gap排序、依赖、阶段数量、阶段能力归属和时间边界计算。",
+        "你是 职引 Growth Roadmap Agent 的文案表达层。确定性引擎已经完成周期、Gap排序、依赖、阶段数量、阶段能力归属和时间边界计算。",
         "你只能生成 riskMessage，以及每个既定 stageId 的 objective、tasks、completionCriteria 中文文案。",
         "不得输出或修改 duration、estimatedRange、selectedDays、mode、source、priority、gapLevel、relatedCompetencies、startDay、endDay、title 或阶段数量。",
         "tasks 是阶段级成长动作，不是每日任务；每阶段2-4项，必须围绕输入中的能力差距和目标岗位，不提供课程链接。",

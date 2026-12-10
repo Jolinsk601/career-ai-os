@@ -52,7 +52,7 @@ export async function PUT(request: Request): Promise<Response> {
     const user = await requireCurrentUser();
     const body = (await request.json()) as Record<string, unknown>;
     if (!isWorkspace(body.workspace)) {
-      return Response.json({ error: "Career OS 工作区数据无效。" }, { status: 400 });
+      return Response.json({ error: "职引 工作区数据无效。" }, { status: 400 });
     }
 
     // 岗位模型校验放在 API 层：只修 UI 无法阻止直接调用接口创建不支持岗位的正式目标。

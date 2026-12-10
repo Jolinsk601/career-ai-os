@@ -258,7 +258,47 @@ export class MockDailyTaskService implements DailyTaskService {
       };
     });
 
-    return { tasks, source: "mock" };
+    const differentiated = priorCount === 0
+      ? tasks.map((task, index) => {
+          const ability = task.relatedAbilities[0] ?? "目标能力";
+          const variants = [
+            {
+              title: `判断：用 20 分钟写清${ability}的使用边界`,
+              learningContent: [
+                `选一个${ability}会真正出场的工作场景`,
+                "写出必须使用它的一个动作，以及不该使用它的一个边界",
+                "给出一个今天就能交给别人检查的结果标准",
+              ],
+              practiceOutput: `一张${ability}判断卡：场景、动作、结果标准、风险边界。`,
+              estimatedTime: "20分钟",
+            },
+            {
+              title: `拆解：用 25 分钟还原一次${ability}真实案例`,
+              learningContent: [
+                "写下案例里的用户、约束和交付对象",
+                `标出${ability}改变了哪一个决策`,
+                "补一条你当时缺少、现在需要补上的信息",
+              ],
+              practiceOutput: `一份${ability}案例拆解：背景、决策、缺口、下一步。`,
+              estimatedTime: "25分钟",
+            },
+            {
+              title: `验证：用 30 分钟给${ability}定一个检查方法`,
+              learningContent: [
+                "选定一个已经做出的判断或方案",
+                "写一个 30 分钟内能收集到的验证信号",
+                "写明如果信号不对，你会改哪一步",
+              ],
+              practiceOutput: `一份${ability}验证记录：判断、信号、失败后的修改。`,
+              estimatedTime: "30分钟",
+            },
+          ];
+          const variant = variants[index % variants.length];
+          return { ...task, ...variant };
+        })
+      : tasks;
+
+    return { tasks: differentiated, source: "mock" };
   }
 }
 

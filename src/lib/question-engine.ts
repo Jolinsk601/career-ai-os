@@ -182,6 +182,39 @@ export function saveQuestionAnswer(
   };
 }
 
+/** 选填题可以不回答直接进入下一题。 */
+export function skipOptionalQuestion(
+  session: QuestionSession,
+  now = new Date().toISOString(),
+): QuestionSession {
+  if (session.status === "completed") {
+    throw new QuestionEngineError(
+      "SESSION_ALREADY_COMPLETE",
+      "问答会话已经完成。",
+    );
+  }
+
+  const questions = getQuestions(session.careerState);
+  const currentQuestion = questions[session.currentQuestionIndex];
+  if (!currentQuestion?.optional) {
+    throw new QuestionEngineError(
+      "CURRENT_QUESTION_UNANSWERED",
+      "这道题需要回答后才能继续。",
+    );
+  }
+
+  const isLastQuestion = session.currentQuestionIndex >= questions.length - 1;
+  return {
+    ...session,
+    currentQuestionIndex: isLastQuestion
+      ? session.currentQuestionIndex
+      : session.currentQuestionIndex + 1,
+    status: isLastQuestion ? "completed" : "in-progress",
+    updatedAt: now,
+    completedAt: isLastQuestion ? now : null,
+  };
+}
+
 export function moveToNextQuestion(
   session: QuestionSession,
   now = new Date().toISOString(),

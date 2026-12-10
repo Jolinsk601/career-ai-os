@@ -80,7 +80,7 @@ export class DeepSeekGapExplanationService {
     );
     const output = await this.provider.generateJson({
       systemPrompt: [
-        "你是 Career OS 的能力差距解释 Agent。确定性算法已经完成所有等级和优先级计算，你只能解释，不能重新计算。",
+        "你是职引的能力差距解释 Agent。确定性算法已经完成所有等级和优先级计算，你只能解释，不能重新计算。",
         "每项只输出 competencyId、reasoning、evidenceSummary、improvementStrategy。",
         "不得输出或修改 currentLevel、targetLevel、gapLevel、levelDiff、priority、priorityScore、requirementType。",
         "只使用输入中的用户证据、JD证据标准和JD判断依据，不得虚构项目、经历、技能或岗位要求。",

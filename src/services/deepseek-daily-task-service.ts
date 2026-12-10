@@ -213,9 +213,12 @@ export class DeepSeekDailyTaskService implements DailyTaskService {
     options: TaskGenerationOptions,
   ): Promise<DailyTaskGenerationResult> {
     const count = Math.min(3, Math.max(1, options.count));
+    const isFirstDay =
+      options.mode === "initial" &&
+      context.activeTasks.length + context.taskHistory.length === 0;
     const output = await this.provider.generateJson({
       systemPrompt: [
-        "你是职引 AI Career OS 的职业成长任务 Agent。",
+        "你是职引的职业成长任务 Agent。",
         "任务必须服务于用户职业目标、正式能力 Gap 和成长路线当前阶段。",
         "严禁生成后续阶段任务、随机任务、无关任务或要求用户跳过必要基础。",
         "任务必须贴近目标岗位的真实工作场景：拆解一个真实产品或场景、完成一次具体分析，或产出一份具体工作文档；不能生成“学习XX概念”式的泛化学习清单。",
@@ -228,7 +231,9 @@ export class DeepSeekDailyTaskService implements DailyTaskService {
         "learningContent 必须是 2-5 条具体内容；practiceOutput 必须是用户能提交或展示的明确产物；verification 必须可检查。",
         "taskType 仅允许 learning、practice、reflection。",
         "learningMode 仅允许 qa、case-study、hands-on。",
-        `必须恰好生成 ${count} 项中文任务，单项 15-60 分钟，完成标准可验证。`,
+        isFirstDay
+          ? `这是首日任务：必须恰好生成 ${count} 项，每项 15–30 分钟且今天能独立闭环。三条任务的产出物必须明显不同，不能只是同一模板换标题。`
+          : `必须恰好生成 ${count} 项中文任务，单项 15-60 分钟，完成标准可验证。`,
       ].join("\n"),
       userPrompt: `请根据以下 Task Agent Context 生成任务：\n${JSON.stringify(
         buildPromptData(context, { ...options, count }),

@@ -473,8 +473,11 @@ export function CapabilityAssessmentPanel({
     }
   };
 
-  const updateResponse = (type: VerificationType, response: CapabilityAnswerResponse) => {
-    const question = questionSet?.questions[currentIndex];
+  const updateResponse = (
+    question: CapabilityAssessmentQuestionSet["questions"][number],
+    type: VerificationType,
+    response: CapabilityAnswerResponse,
+  ) => {
     if (!question) return;
     const existing = answers[question.questionId];
     const nextAnswers = {
@@ -487,6 +490,7 @@ export function CapabilityAssessmentPanel({
       },
     };
     setAnswers(nextAnswers);
+    if (!questionSet) return;
     writeSession({
       questionSet,
       answers: nextAnswers,
@@ -588,79 +592,55 @@ export function CapabilityAssessmentPanel({
       className={`rounded-[1.75rem] border border-blue-100 bg-gradient-to-br from-blue-50/90 to-violet-50/80 ${compact ? "p-5" : "p-6 sm:p-8"}`}
       aria-live="polite"
     >
-      {status === "answering" && questionSet && question ? (
+      {status === "answering" && questionSet ? (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold tracking-[0.16em] text-blue-600">
-                CAPABILITY CHECK
-              </p>
-              <h2 className="mt-2 text-xl font-semibold text-slate-950">
-                {question.competencyName}
-              </h2>
-            </div>
-            <span className="rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-slate-600">
-              {currentIndex + 1} / {questionSet.questions.length}
-            </span>
-          </div>
-          <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-white">
-            <div
-              className="h-full rounded-full bg-blue-600 transition-[width]"
-              style={{
-                width: `${((currentIndex + 1) / questionSet.questions.length) * 100}%`,
-              }}
-            />
-          </div>
-          <div className="mt-5 grid max-h-[56vh] gap-4 overflow-y-auto overscroll-contain pr-1">
-            {question.verificationTypes.map((type) => (
-              <RoutedQuestion
-                key={type}
-                question={question}
-                type={type}
-                response={answer?.responses[type]}
-                onChange={(response) => updateResponse(type, response)}
-              />
-            ))}
+          <h2 className="text-xl font-semibold text-slate-950">能力验证</h2>
+          <p className="mt-2 text-sm leading-7 text-slate-600">
+            下面的题目一次列完。全部写完后提交，会看到本次校准结果。
+          </p>
+          <div className="mt-6 grid gap-8">
+            {questionSet.questions.map((item) => {
+              const itemAnswer = answers[item.questionId];
+              return (
+                <article key={item.questionId} className="grid gap-4">
+                  <h3 className="text-base font-semibold text-slate-950">
+                    {item.competencyName}
+                  </h3>
+                  {item.verificationTypes.map((type) => (
+                    <RoutedQuestion
+                      key={type}
+                      question={item}
+                      type={type}
+                      response={itemAnswer?.responses[type]}
+                      onChange={(response) => updateResponse(item, type, response)}
+                    />
+                  ))}
+                </article>
+              );
+            })}
           </div>
           {error ? (
-            <p className="mt-3 text-sm text-rose-600" role="alert">
+            <p className="mt-4 text-sm text-rose-600" role="alert">
               {error}
             </p>
           ) : null}
-          <div className="sticky bottom-3 z-10 mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/95 p-3 shadow-lg shadow-slate-200/70 backdrop-blur">
-            <button
-              type="button"
-              disabled={currentIndex === 0}
-              onClick={() => {
-                const previousIndex = Math.max(0, currentIndex - 1);
-                setCurrentIndex(previousIndex);
-                setError(null);
-                writeSession({
-                  questionSet,
-                  answers,
-                  currentIndex: previousIndex,
-                  status: "answering",
-                });
-              }}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 disabled:opacity-40"
-            >
-              上一题
-            </button>
-            <button
-              type="button"
-              onClick={handlePrimaryAction}
-              className="rounded-xl bg-slate-950 px-5 py-2.5 text-sm font-semibold text-white"
-            >
-              {
-                capabilityFlowActionLabels[
-                  resolveCapabilityFlowAction({
-                    isLast,
-                    isAnswered: isComplete(question, answer),
-                  })
-                ]
+          <button
+            type="button"
+            onClick={() => {
+              const incomplete = questionSet.questions.some(
+                (item) => !isComplete(item, answers[item.questionId]),
+              );
+              if (incomplete) {
+                setError("请先完成全部验证题，再提交。");
+                return;
               }
-            </button>
-          </div>
+              setError(null);
+              void completeAssessment(answers);
+            }}
+            className="mt-6 inline-flex h-11 items-center bg-slate-950 px-5 text-sm font-semibold text-white hover:bg-slate-800"
+          >
+            提交验证
+          </button>
         </>
       ) : status === "generating" ? (
         <LoadingState title="正在生成验证题…" description="题目会严格来自当前能力模型。" />
@@ -719,7 +699,7 @@ function CompletionResult({
     return (
       <div>
         <p className="text-xs font-semibold text-emerald-600">CALIBRATION COMPLETE</p>
-        <h2 className="mt-2 text-xl font-semibold">本轮能力校准已完成</h2>
+        <h2 className="mt-2 text-xl font-semibold">已提交，本轮能力校准已完成</h2>
         <p className="mt-3 text-sm leading-7 text-slate-600">
           校准结果已保存，职业能力画像会在返回页面后同步更新。
         </p>
@@ -733,7 +713,7 @@ function CompletionResult({
   return (
     <div>
       <p className="text-xs font-semibold text-emerald-600">CALIBRATION COMPLETE</p>
-      <h2 className="mt-2 text-xl font-semibold">本轮能力校准已完成</h2>
+      <h2 className="mt-2 text-xl font-semibold">已提交，本轮能力校准已完成</h2>
       <p className="mt-3 text-sm leading-7 text-slate-600">
         回答已经保存，校准结果也已回写职业能力画像。Unknown 仅表示当前材料仍不足，不代表能力为零。
       </p>

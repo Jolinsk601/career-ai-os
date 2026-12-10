@@ -5,8 +5,15 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
 import { DataPrivacyNote } from "@/components/data-privacy-note";
+import { PrivacyConsentDialog } from "@/components/privacy-consent-dialog";
 import { useUser } from "@/contexts/user-context";
 import { exportCareerWorkspace } from "@/lib/career-session-storage";
+import {
+  hasPrivacyConsent,
+  isPrivacyPromptPending,
+  markPrivacyPromptPending,
+  acceptPrivacyConsent,
+} from "@/lib/privacy-consent";
 import type { User } from "@/types/user-data";
 
 type AuthMode = "login" | "register";
@@ -61,6 +68,9 @@ export default function LoginPage() {
         throw new Error(payload.error ?? "账号操作失败，请重试。");
       }
       const nextUser = payload.user;
+      if (mode === "register" && !hasPrivacyConsent()) {
+        markPrivacyPromptPending();
+      }
       const guestWorkspace = exportCareerWorkspace();
 
       if (guestWorkspace.userProfile) {
@@ -87,6 +97,10 @@ export default function LoginPage() {
       }
 
       await completeAuthentication(nextUser);
+      if (isPrivacyPromptPending() && !hasPrivacyConsent()) {
+        setIsSubmitting(false);
+        return;
+      }
       router.replace(getSafeRedirectPath());
     } catch (submitError) {
       setError(
@@ -104,6 +118,10 @@ export default function LoginPage() {
         guestDataPolicy: policy,
       });
       setGuestMerge(null);
+      if (isPrivacyPromptPending() && !hasPrivacyConsent()) {
+        setIsSubmitting(false);
+        return;
+      }
       router.replace(getSafeRedirectPath());
     } catch {
       setError("登录成功，但同步职业数据失败。本地数据还保留着，请重试。");
@@ -112,14 +130,26 @@ export default function LoginPage() {
   };
 
   if (!isLoading && user) {
+    if (isPrivacyPromptPending() && !hasPrivacyConsent()) {
+      return (
+        <main className="flex min-h-svh items-center justify-center bg-[#f7f9fc] px-4 text-slate-950">
+          <PrivacyConsentDialog
+            onAccept={() => {
+              acceptPrivacyConsent();
+              router.replace(getSafeRedirectPath());
+            }}
+          />
+        </main>
+      );
+    }
     return (
       <main className="flex min-h-svh items-center justify-center bg-[#f7f9fc] px-5 text-slate-950">
         <section className="w-full max-w-md rounded-[2rem] border border-white bg-white/85 p-8 text-center shadow-xl shadow-slate-200/60">
-          <p className="text-xs font-semibold text-blue-600">CAREER OS ACCOUNT</p>
+          <p className="text-xs font-semibold text-slate-500">职引</p>
           <h1 className="mt-3 text-2xl font-semibold">职业成长档案已登录</h1>
           <p className="mt-3 text-sm text-slate-500">{user.email}</p>
           <Link href="/" className="mt-6 inline-flex h-11 items-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white">
-            进入我的 Career OS
+            进入我的 职引
           </Link>
         </section>
       </main>
@@ -134,10 +164,10 @@ export default function LoginPage() {
       </div>
 
       <section className="relative w-full max-w-md rounded-[2rem] border border-white/90 bg-white/85 p-7 shadow-[0_28px_80px_-30px_rgba(30,41,59,0.3)] backdrop-blur-2xl sm:p-9">
-        <Link href="/" className="text-xs font-semibold text-slate-500 hover:text-slate-900">← 返回 Career OS</Link>
-        <p className="mt-8 text-xs font-semibold tracking-[0.18em] text-blue-600">PERSONAL CAREER OS</p>
+        <Link href="/" className="text-xs font-semibold text-slate-500 hover:text-slate-900">← 返回 职引</Link>
+        <p className="mt-8 text-xs font-semibold text-slate-500">职引 - AI产品经理成长教练</p>
         <h1 className="mt-3 text-3xl font-semibold tracking-[-0.035em]">
-          {mode === "login" ? "登录你的职业成长档案" : "创建个人 Career OS"}
+          {mode === "login" ? "登录你的职业成长档案" : "创建个人 职引"}
         </h1>
         <p className="mt-3 text-sm leading-7 text-slate-500">
           {mode === "login"
@@ -195,7 +225,7 @@ export default function LoginPage() {
             {isSubmitting
               ? "正在同步职业档案…"
               : mode === "login"
-                ? "登录并进入 Career OS"
+                ? "登录并进入 职引"
                 : "注册并保存职业档案"}
           </button>
         </form>

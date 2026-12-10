@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { BackButton } from "@/components/back-button";
 import { DataPrivacyNote } from "@/components/data-privacy-note";
@@ -24,6 +25,7 @@ import {
   loadCareerGapAnalysis,
   loadCareerProfileCalibration,
   loadDailyTasks,
+  loadCareerAssets,
   loadGrowthRecord,
   loadGrowthRoadmap,
   loadLearningPreference,
@@ -44,6 +46,7 @@ import {
 import { abilityGrowthService } from "@/services/ability-growth";
 import { applyAbilityProgressToProfile } from "@/services/ability-growth-service";
 import { createCareerAssetFromTask } from "@/services/career-asset-service";
+import { buildCareerCoachContext } from "@/services/career-coach-context-service";
 import { taskPlannerAgent } from "@/services/daily-task";
 import { recordTaskGrowth } from "@/services/growth-record-service";
 import { acceptCurrentRoadmapStage } from "@/services/growth-roadmap-lifecycle-service";
@@ -523,7 +526,7 @@ function DailyTasksPage() {
         : pageState.learningPreference;
       const growthRecord = recordTaskGrowth(
         pageState.growthRecord,
-        completedNow ? progresses : [],
+        progresses,
         analysis,
         completedNow,
       );
@@ -579,6 +582,17 @@ function DailyTasksPage() {
         }
         saveUserProfile(profile);
         saveDailyTasks(stageChanged ? [] : tasks);
+        const storedAssets = loadCareerAssets();
+        buildCareerCoachContext({
+          userProfile: profile,
+          targetRole: pageState.goal,
+          gapAnalysis: pageState.gapAnalysis,
+          roadmap,
+          currentTasks: stageChanged ? [] : tasks,
+          taskHistory,
+          growthRecord,
+          careerAssets: careerAsset ? [...storedAssets, careerAsset] : storedAssets,
+        });
       } catch (persistError) {
         restoreCareerWorkspaceRaw(rawSnapshot);
         throw persistError;
@@ -640,7 +654,7 @@ function DailyTasksPage() {
 
         {syncNotice ? (
           <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800" role="status">
-            {syncNotice} 如果刚才提交的成果没出现在列表里，请重新提交一次。
+            {syncNotice}
           </div>
         ) : null}
 
@@ -1079,6 +1093,9 @@ function TaskCard({
             <div>
               <p className="text-xs font-semibold text-blue-600">今日任务 {String(index + 1).padStart(2, "0")}</p>
               <h3 className={`mt-2 text-xl font-semibold ${isCompleted ? "text-slate-400 line-through" : "text-slate-950"}`}>{task.title}</h3>
+              {task.generationSource === "mock" ? (
+                <p className="mt-2 text-xs font-semibold text-slate-500">基础模板</p>
+              ) : null}
               <p className="mt-2 text-sm leading-7 text-slate-500">{task.description}</p>
             </div>
             <span className="shrink-0 rounded-xl bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600">预计 {task.estimatedTime}</span>
@@ -1130,8 +1147,8 @@ function TaskCard({
                 </button>
               </div>
 
-              {showSubmission ? (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-5 py-8 backdrop-blur-sm">
+              {showSubmission ? createPortal(
+                <div className="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/45 px-4 py-4 sm:items-center sm:px-5" style={{ paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}>
                   <section role="dialog" aria-modal="true" aria-labelledby={`submission-title-${task.taskId}`} className="max-h-full w-full max-w-xl overflow-y-auto rounded-[1.75rem] border border-white bg-white p-5 shadow-2xl sm:p-6">
                     <div className="flex items-center justify-between gap-4">
                       <h4 id={`submission-title-${task.taskId}`} className="text-xl font-semibold">提交成果</h4>
@@ -1248,7 +1265,8 @@ function TaskCard({
                       </button>
                     </div>
                   </section>
-                  </div>
+                  </div>,
+                document.body,
               ) : null}
 
             </div>

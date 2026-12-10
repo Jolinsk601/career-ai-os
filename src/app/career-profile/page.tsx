@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
+  useRef,
   useState,
   type ChangeEvent,
   type FormEvent,
 } from "react";
 
 import { BackButton } from "@/components/back-button";
+import { PrivacyConsentDialog } from "@/components/privacy-consent-dialog";
 import { withRequireAuth } from "@/components/require-auth";
 import {
   loadCareerProfileCalibration,
@@ -30,6 +32,7 @@ import {
   RESUME_FILE_LIMITS,
   validateResumeFile,
 } from "@/lib/resume-file";
+import { acceptPrivacyConsent, hasPrivacyConsent } from "@/lib/privacy-consent";
 import { formatRoleNameForDisplay } from "@/lib/supported-career-goal";
 import { careerOsSyncService } from "@/services/career-os-sync-service";
 import {
@@ -207,7 +210,7 @@ function CareerProfilePage() {
         <header><BackButton /></header>
 
         {pageState.status === "loading" ? (
-          <CenteredMessage title="Career OS 正在同步职业画像、Gap 与成长路线…" loading />
+          <CenteredMessage title="职引 正在同步职业画像、Gap 与成长路线…" loading />
         ) : pageState.status === "analyzing" ? (
           <ResumeAnalysisProgress />
         ) : pageState.status === "missing-profile" ? (
@@ -236,7 +239,7 @@ function CareerProfilePage() {
             title="简历分析失败"
             description="请稍后重试。"
             href="/"
-            action="返回 Career OS"
+            action="返回 职引"
           />
         ) : pageState.status === "auth-required" ? (
           <CenteredMessage
@@ -249,12 +252,16 @@ function CareerProfilePage() {
           <CenteredMessage
             title={
               pageState.code === "DAILY_LIMIT_REACHED"
-                ? "今日AI分析次数已用完"
+                ? "今日免费 AI 额度（30次）已用完，将于明日 00:00 自动恢复"
                 : "今日AI分析额度已用完"
             }
-            description="请明天继续使用"
+            description={
+              pageState.code === "DAILY_LIMIT_REACHED"
+                ? "今日免费 AI 额度（30次）已用完，将于明日 00:00 自动恢复"
+                : "请明天继续使用"
+            }
             href="/"
-            action="返回 Career OS"
+            action="返回 职引"
           />
         ) : (
           <CareerProfileContent
@@ -369,6 +376,9 @@ function ResumeUploadPanel({
   const [resumeFile, setResumeFile] = useState<File | null>(null);
   const [resumeText, setResumeText] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [showConsent, setShowConsent] = useState(false);
+  const pasteRef = useRef<HTMLTextAreaElement>(null);
+  const pendingFileRef = useRef<File | null>(null);
 
   const chooseFile = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0] ?? null;
@@ -387,6 +397,11 @@ function ResumeUploadPanel({
       setError(validation.message);
       return;
     }
+    if (!hasPrivacyConsent()) {
+      pendingFileRef.current = file;
+      setShowConsent(true);
+      return;
+    }
     setResumeFile(file);
     setResumeText("");
     setError(null);
@@ -394,6 +409,10 @@ function ResumeUploadPanel({
 
   const submitResume = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!hasPrivacyConsent()) {
+      setShowConsent(true);
+      return;
+    }
     const profile = loadUserProfile();
     const goal = loadSelectedCareerGoal();
     if (!profile || !goal || goal.profileId !== profile.id) return;
@@ -449,8 +468,34 @@ function ResumeUploadPanel({
         <div className="my-4 flex items-center gap-3 text-xs text-slate-400">
           <span className="h-px flex-1 bg-slate-200" />或粘贴文本简历<span className="h-px flex-1 bg-slate-200" />
         </div>
-        <textarea value={resumeText} onChange={(event) => { setResumeText(event.target.value); if (event.target.value) setResumeFile(null); setError(null); }} rows={6} placeholder="粘贴工作经历、项目经历和技能信息…" className="w-full resize-y rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm leading-7 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
+        <textarea ref={pasteRef} value={resumeText} onFocus={() => { if (!hasPrivacyConsent()) setShowConsent(true); }} onChange={(event) => { setResumeText(event.target.value); if (event.target.value) setResumeFile(null); setError(null); }} rows={6} placeholder="粘贴工作经历、项目经历和技能信息…" className="w-full resize-y rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm leading-7 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
         {error ? <p className="mt-3 text-xs font-medium text-rose-600" role="alert">{error}</p> : null}
+        {error && /加密|扫描|图片|过大|无法提取|10MB/.test(error) ? (
+          <button
+            type="button"
+            onClick={() => {
+              setResumeFile(null);
+              setError(null);
+              pasteRef.current?.focus();
+            }}
+            className="mt-3 text-sm font-semibold text-slate-950 underline"
+          >
+            一键切换为粘贴文本简历
+          </button>
+        ) : null}
+        {showConsent ? (
+          <PrivacyConsentDialog
+            onAccept={() => {
+              acceptPrivacyConsent();
+              setShowConsent(false);
+              if (pendingFileRef.current) {
+                setResumeFile(pendingFileRef.current);
+                setResumeText("");
+                pendingFileRef.current = null;
+              }
+            }}
+          />
+        ) : null}
         <button type="submit" className="mt-5 h-11 rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white">上传并校准画像</button>
       </form>
     </section>
@@ -613,7 +658,7 @@ function CareerProfileContent({
           ))}
         </ul>
         <p className="mt-7 border-t border-white/10 pt-6 text-sm text-white/60">
-          Career OS 已自动同步能力 Gap 与成长路线，可从工作台按需查看完整结果。
+          职引 已自动同步能力 Gap 与成长路线，可从工作台按需查看完整结果。
         </p>
       </section>
 

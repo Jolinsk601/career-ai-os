@@ -224,6 +224,12 @@ function GrowthRoadmapPage() {
     const goal = loadSelectedCareerGoal();
     const gapAnalysis = loadCareerGapAnalysis();
     if (!profile || !goal || !gapAnalysis) return null;
+    if (
+      current.roadmapStatus === "executing" ||
+      current.roadmapStatus === "completed"
+    ) {
+      return current;
+    }
     const targetProfile = loadActiveTargetRoleProfile(goal.goalId);
     const input = {
       ...createGrowthRoadmapInput(

@@ -89,7 +89,7 @@ export class DeepSeekResumeAnalysisService implements ResumeAnalysisService {
   ): Promise<ExperienceFact[]> {
     const output = await this.provider.generateJson({
       systemPrompt: [
-        "你是 Career OS 的 Resume Analysis Agent。",
+        "你是职引的 Resume Analysis Agent。",
         "你的唯一职责是把简历原文提取为结构化经历事实，不评价能力，不判断等级，不补写不存在的经历。",
         "每条经历必须包含 company、role、project、action、result、skills、sourceReference。",
         "action 必须是候选人真实做过的具体行为；result 只保留原文明确结果，缺失时返回空数组。",

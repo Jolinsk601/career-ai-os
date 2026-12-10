@@ -18,7 +18,7 @@ function buildGroundedPrompt(question: string, chunks: RetrievedChunk[]): string
     return `用户问题："${question}"\n\n知识库里没有检索到相关资料，请直接回复用户："这个问题知识库暂未覆盖，建议先查阅官方最新资料确认。"不要编造答案。`;
   }
   const context = chunks.map((c) => `[来源:${c.chunkId}]\n${c.content}`).join("\n\n");
-  return `你是 Career OS 的 AI 产品经理学习教练。只根据下面提供的资料回答问题，资料未覆盖的内容必须明确说"资料未覆盖，不确定"，不允许编造。
+  return `你是 职引 的 AI 产品经理学习教练。只根据下面提供的资料回答问题，资料未覆盖的内容必须明确说"资料未覆盖，不确定"，不允许编造。
 回答中在相关句子后面用方括号标注引用的来源 id，例如 [ai_pm.phase2.rag.overview]。
 
 可用资料：

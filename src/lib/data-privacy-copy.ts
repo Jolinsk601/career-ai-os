@@ -36,7 +36,7 @@ export const dataPrivacyCopy: Record<DataIdentity, DataPrivacyCopy> = {
     attachment: "游客模式不能上传附件。登录后可以上传图片和 Word。",
     modelSettings: "",
     goalFooter:
-      "确认后进入 Career OS 首页；游客数据只保存在这台设备的本次会话，登录后才能长期保存。",
+      "确认后进入 职引 首页；游客数据只保存在这台设备的本次会话，登录后才能长期保存。",
   },
   user: {
     home: "已登录 · 你的画像、目标、能力结果、成长路线和任务记录会保存在你的账号里，可随时导出或删除。",
@@ -50,7 +50,7 @@ export const dataPrivacyCopy: Record<DataIdentity, DataPrivacyCopy> = {
     modelSettings:
       "你选择的模型会收到：画像回答、简历与 JD 文本、能力证据摘要、任务产出文字（含附件提取的文字）。不会收到：密码、API Key、邮箱、账号 ID。",
     goalFooter:
-      "确认后进入 Career OS 首页；你的职业数据会保存到你的账号，可随时导出或删除。",
+      "确认后进入 职引 首页；你的职业数据会保存到你的账号，可随时导出或删除。",
   },
 };
 

@@ -860,13 +860,14 @@ export class SqliteUserDataRepository implements UserDataRepository {
     startAt: string,
     endAt: string,
   ): Promise<number> {
+    void feature;
     const row = this.database
       .prepare(
         `SELECT COUNT(*) AS count FROM ai_usage_records
-         WHERE user_id = ? AND feature = ?
+         WHERE user_id = ?
            AND created_at >= ? AND created_at < ?`,
       )
-      .get(userId, feature, startAt, endAt) as { count: number };
+      .get(userId, startAt, endAt) as { count: number };
     return row.count;
   }
 
@@ -887,12 +888,13 @@ export class SqliteUserDataRepository implements UserDataRepository {
     startAt: string,
     endAt: string,
   ): number {
+    void feature;
     const row = this.database
       .prepare(
         `SELECT COUNT(*) AS total FROM ai_usage_records
-         WHERE user_id = ? AND feature = ? AND created_at >= ? AND created_at < ?`,
+         WHERE user_id = ? AND created_at >= ? AND created_at < ?`,
       )
-      .get(userId, feature, startAt, endAt) as { total: number } | undefined;
+      .get(userId, startAt, endAt) as { total: number } | undefined;
     return row?.total ?? 0;
   }
 
@@ -972,6 +974,30 @@ export class SqliteUserDataRepository implements UserDataRepository {
       totalTokens: row.total_tokens,
       createdAt: row.created_at,
     }));
+  }
+
+  async deleteUserAccount(userId: string): Promise<void> {
+    const statements = [
+      "DELETE FROM auth_sessions WHERE user_id = ?",
+      "DELETE FROM career_workspaces WHERE user_id = ?",
+      "DELETE FROM career_profiles WHERE user_id = ?",
+      "DELETE FROM resume_records WHERE user_id = ?",
+      "DELETE FROM competency_assessments WHERE user_id = ?",
+      "DELETE FROM growth_records WHERE user_id = ?",
+      "DELETE FROM user_memories WHERE user_id = ?",
+      "DELETE FROM ai_usage_records WHERE user_id = ?",
+      "DELETE FROM task_attachments WHERE user_id = ?",
+      "DELETE FROM user_provider_keys WHERE user_id = ?",
+      "DELETE FROM user_ai_settings WHERE user_id = ?",
+      "DELETE FROM rate_limit_events WHERE subject = ?",
+      "DELETE FROM users WHERE id = ?",
+    ];
+    const transaction = this.database.transaction(() => {
+      for (const sql of statements) {
+        this.database.prepare(sql).run(userId);
+      }
+    });
+    transaction();
   }
 }
 

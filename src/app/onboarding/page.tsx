@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { QuestionCard } from "@/components/onboarding/question-card";
 import { BackButton } from "@/components/back-button";
 import { DataPrivacyNote } from "@/components/data-privacy-note";
+import { useUser } from "@/contexts/user-context";
 import { useQuestionEngine } from "@/hooks/use-question-engine";
 import { saveUserProfile } from "@/lib/career-session-storage";
 import { profileAnalysisService } from "@/services/profile-analysis";
@@ -93,6 +94,7 @@ const careerStages = [
 
 export default function OnboardingPage() {
   const router = useRouter();
+  const { mode } = useUser();
   const [selectedStage, setSelectedStage] = useState<CareerState | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [analysisAttempt, setAnalysisAttempt] = useState(0);
@@ -103,6 +105,7 @@ export default function OnboardingPage() {
     profileInput,
     startQuestionnaire,
     submitCurrentAnswer,
+    skipCurrentQuestion,
     goToPreviousQuestion,
     resetQuestionnaire,
   } = useQuestionEngine();
@@ -175,7 +178,7 @@ export default function OnboardingPage() {
                 <p className="mx-auto mt-3 max-w-lg text-sm leading-7 text-slate-500">
                   {analysisError
                     ? analysisError
-                    : "正在整理你的经历、能力与职业偏好，完成后将进入目标岗位推荐。"}
+                    : "正在整理你的经历和能力，用来评估切入或进阶 AI 产品经理的可行性。"}
                 </p>
                 {analysisError ? (
                   <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
@@ -210,7 +213,9 @@ export default function OnboardingPage() {
                   回答几个关键问题
                 </h1>
                 <p className="mt-3 text-sm leading-7 text-slate-500">
-                  问题会根据你选择的职业状态自动匹配，回答仅保存在当前页面。
+                  {mode === "guest"
+                    ? "问题会根据你选择的职业状态自动匹配，回答仅保存在当前页面。"
+                    : "问题会根据你选择的职业状态自动匹配，用来评估你切入或进阶 AI 产品经理的可行性。"}
                 </p>
               </div>
 
@@ -221,6 +226,7 @@ export default function OnboardingPage() {
                 progress={progress}
                 onNext={submitCurrentAnswer}
                 onPrevious={goToPreviousQuestion}
+                onSkip={currentQuestion.optional ? skipCurrentQuestion : undefined}
               />
 
               <div className="mt-5 text-center">
@@ -246,7 +252,7 @@ export default function OnboardingPage() {
                   开始你的职业探索
                 </h1>
                 <p className="mx-auto mt-5 max-w-2xl text-pretty text-sm leading-7 text-slate-500 sm:text-base sm:leading-8">
-                  AI会通过了解你的职业经历、当前状态和目标，帮助你找到下一步方向。
+                  先了解你的经历和当前状态，评估切入或进阶 AI 产品经理是否可行、路径怎么走。
                 </p>
               </div>
 

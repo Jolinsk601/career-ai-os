@@ -33,7 +33,7 @@ export function resolveRoadmapModel(target: {
 }
 
 /**
- * 将现有 Career OS Workspace 转成 Roadmap Agent V1 契约。
+ * 将现有 职引 Workspace 转成 Roadmap Agent V1 契约。
  * Gap 直接复用 Career Gap Analysis V1 的 AbilityGap，不创建第二套类型。
  */
 export function createGrowthRoadmapInput(

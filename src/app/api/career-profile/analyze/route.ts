@@ -1,6 +1,9 @@
 import { requireCurrentUser } from "@/lib/auth";
 import { evaluateCompetencyInDomainBatches } from "@/services/capability-assessment-orchestrator";
-import { buildCareerProfileCalibration } from "@/services/career-profile-calibration-service";
+import {
+  applyResumeAssessmentGuards,
+  buildCareerProfileCalibration,
+} from "@/services/career-profile-calibration-service";
 import { deepSeekCompetencyReasoner } from "@/services/deepseek-competency-reasoner";
 import { resumeAnalysisService } from "@/services/resume-analysis-service";
 import { extractResumeDocument } from "@/services/resume-document-extractor";
@@ -94,13 +97,18 @@ export async function POST(request: Request): Promise<Response> {
         return { experienceFacts: facts, abilityAssessments: assessments };
       },
     );
+    const guardedAssessments = applyResumeAssessmentGuards(
+      abilityAssessments,
+      initialProfile,
+      resume.source === "text",
+    );
     const calibration = buildCareerProfileCalibration(
       initialProfile,
       selectedCareerGoal,
       { ...resume, fileName: document.fileName, fileType: document.fileType },
       document.text,
       experienceFacts,
-      abilityAssessments,
+      guardedAssessments,
     );
 
     return Response.json({ calibration });

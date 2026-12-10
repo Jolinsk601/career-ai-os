@@ -45,6 +45,8 @@ export interface QuestionDefinition {
   maxSelections?: number;
   outputFields: readonly QuestionOutputField[];
   purpose?: readonly string[];
+  /** 选填题可以跳过，不阻塞进入下一题。 */
+  optional?: boolean;
 }
 
 export interface QuestionSet {

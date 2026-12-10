@@ -16,6 +16,7 @@ interface QuestionCardProps {
   progress: QuestionProgress;
   onNext: (input: SaveAnswerInput) => void;
   onPrevious: () => void;
+  onSkip?: () => void;
 }
 
 const questionTypeLabels: Record<QuestionDefinition["questionType"], string> = {
@@ -30,6 +31,7 @@ export function QuestionCard({
   progress,
   onNext,
   onPrevious,
+  onSkip,
 }: QuestionCardProps) {
   const [value, setValue] = useState<QuestionResponseValue>(
     response?.value ?? (question.questionType === "multiple_choice" ? [] : ""),
@@ -228,9 +230,18 @@ export function QuestionCard({
           >
             上一题
           </button>
+          {question.optional && onSkip ? (
+            <button
+              type="button"
+              onClick={onSkip}
+              className="inline-flex h-11 items-center justify-center rounded-xl px-4 text-sm font-medium text-slate-500 transition hover:bg-slate-50 hover:text-slate-800"
+            >
+              跳过
+            </button>
+          ) : null}
           <button
             type="submit"
-            className="group inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white shadow-lg shadow-slate-950/15 transition hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-slate-950"
+            className="group inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-slate-950"
           >
             {isLastQuestion ? "完成问答" : "下一题"}
             <svg

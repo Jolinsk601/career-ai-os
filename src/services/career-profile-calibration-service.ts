@@ -1,4 +1,5 @@
 import { createStableId, uniqueStrings } from "@/lib/career-model-utils";
+import { calculateCalibrationMatchScore } from "@/lib/career-match-metrics";
 import type { AbilityCategory, AbilityLevel, AbilityTag } from "@/types/ability";
 import type {
   AbilityAssessment,
@@ -79,6 +80,83 @@ function toAbilityTags(
  * 把 Career Competency Engine 的评估结果写回现有职业画像契约。
  * 本层只做数据映射和下游指标同步，不再根据关键词生成能力等级。
  */
+function levelRank(level: AbilityAssessment["level"]): number {
+  if (!level) return 0;
+  return Number(level.slice(2));
+}
+
+/** 一条经历最多支撑 2 项能力；有证据的评估不低于 Lv2；粘贴文本不把已有能力打回更低等级。 */
+export function applyResumeAssessmentGuards(
+  assessments: AbilityAssessment[],
+  previousProfile: UserProfile,
+  incremental: boolean,
+): AbilityAssessment[] {
+  const factUse = new Map<string, number>();
+  const ranked = [...assessments].sort((left, right) => {
+    const leftDirect = left.evidence.filter((item) => item.strength === "direct").length;
+    const rightDirect = right.evidence.filter((item) => item.strength === "direct").length;
+    return rightDirect - leftDirect || right.confidence - left.confidence;
+  });
+  const limited = ranked.map((assessment) => {
+    const evidence = assessment.evidence.filter((item) => {
+      const used = factUse.get(item.factId) ?? 0;
+      if (used >= 2) return false;
+      factUse.set(item.factId, used + 1);
+      return true;
+    });
+    if (evidence.length === assessment.evidence.length) return assessment;
+    if (evidence.length === 0) {
+      return {
+        ...assessment,
+        assessmentStatus: "unknown",
+        level: null,
+        confidence: 0,
+        evidence: [],
+        dimensionAssessments: [],
+      } as AbilityAssessment;
+    }
+    return { ...assessment, evidence };
+  });
+  const byId = new Map(limited.map((item) => [item.competencyId, item]));
+  return assessments.map((original) => {
+    let next = byId.get(original.competencyId) ?? original;
+    const previous = previousProfile.abilityTags.find(
+      (tag) => tag.competencyId === next.competencyId,
+    );
+    if (incremental && previous && previous.level >= 1) {
+      if (
+        next.assessmentStatus !== "assessed" ||
+        levelRank(next.level) < previous.level
+      ) {
+        const keptLevel = (
+          previous.evidence.length > 0 && previous.level < 2
+            ? "Lv2"
+            : `Lv${previous.level}`
+        ) as Exclude<AbilityAssessment["level"], null>;
+        next = {
+          ...next,
+          assessmentStatus: "assessed",
+          level: keptLevel,
+          confidence: Math.max(next.confidence, previous.confidence || 0.4),
+          reasoning:
+            previous.reasoning ||
+            next.reasoning ||
+            "沿用已有能力记录，本次文本校准没有降低等级。",
+        } as AbilityAssessment;
+      }
+    }
+    if (
+      next.assessmentStatus === "assessed" &&
+      next.evidence.length > 0 &&
+      levelRank(next.level) > 0 &&
+      levelRank(next.level) < 2
+    ) {
+      next = { ...next, level: "Lv2" } as AbilityAssessment;
+    }
+    return next;
+  });
+}
+
 export function buildCareerProfileCalibration(
   initialProfile: UserProfile,
   selectedCareerGoal: CareerGoal,
@@ -146,7 +224,7 @@ export function buildCareerProfileCalibration(
     abilityAssessments,
     strengths,
     abilityGaps,
-    targetMatchScore: 0,
+    targetMatchScore: calculateCalibrationMatchScore({ abilityAssessments }) ?? 0,
     matchReasons: uniqueStrings([
       ...strongestAssessments.map(
         (assessment) =>

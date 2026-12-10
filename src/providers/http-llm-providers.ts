@@ -271,7 +271,7 @@ export function createProviderAdapter(
           ? {
               // OpenRouter 文档建议带来源标识，便于其统计与限流。
               "HTTP-Referer": "https://career-ai-os.local",
-              "X-Title": "Career OS",
+              "X-Title": "职引",
             }
           : undefined,
     },

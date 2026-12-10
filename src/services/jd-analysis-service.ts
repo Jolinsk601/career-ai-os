@@ -269,7 +269,7 @@ export class DeepSeekJDAnalysisService implements JDAnalysisService {
     const competencies = getCompetencies(model);
     const output = await this.provider.generateJson({
       systemPrompt: [
-        "你是 Career OS 的 JD Analysis Agent，负责把岗位 JD 转换为可与用户能力画像直接比较的目标岗位能力画像。",
+        "你是职引的 JD Analysis Agent，负责把岗位 JD 转换为可与用户能力画像直接比较的目标岗位能力画像。",
         "你必须只使用输入 Career Competency Model 中存在的 competencyId，禁止自造能力ID、能力名称或新的等级体系。",
         "competencies[].competencyId 和 responsibilities[].relatedCompetencies 中的每个值，都必须逐字来自输入能力模型。",
         "如果 JD 要求无法匹配现有能力模型，不要硬凑，放入 unmatchedRequirements，并说明原始岗位要求。",

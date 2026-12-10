@@ -102,9 +102,8 @@ export function describeAiError(error: unknown): AiErrorGuidance {
       };
     case "DAILY_LIMIT_REACHED":
       return {
-        message:
-          "今天的平台 AI 调用额度已用完。可以明天再试，或到模型设置填写你自己的 API Key 继续。",
-        needsModelSettings: true,
+        message: "今日免费 AI 额度（30次）已用完，将于明日 00:00 自动恢复",
+        needsModelSettings: false,
       };
     case "TOKEN_BUDGET_EXCEEDED":
       return {

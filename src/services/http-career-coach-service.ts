@@ -9,6 +9,8 @@ import type {
   CareerCoachScenario,
 } from "@/types/career-coach";
 
+import { readAiClientError } from "@/lib/ai-client-error";
+
 import type { CareerCoachService } from "./career-coach-service";
 
 const scenarios = new Set<CareerCoachScenario>([
@@ -91,7 +93,7 @@ export class HttpCareerCoachService implements CareerCoachService {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ context, history, message }),
     });
-    if (!response.ok) throw new Error("职业教练服务暂时不可用。");
+    if (!response.ok) throw await readAiClientError(response);
 
     const payload = (await response.json()) as { reply?: unknown };
     return parseReply(payload.reply);

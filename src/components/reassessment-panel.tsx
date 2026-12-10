@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { useUser } from "@/contexts/user-context";
+import { loadGrowthRoadmap } from "@/lib/career-session-storage";
 import {
   backfilledBaselineCopy,
   baselineOriginLabel,
@@ -155,6 +156,7 @@ export function ReassessmentPanel({
     }
   };
 
+  if (!loadGrowthRoadmap()) return null;
   if (state.status === "hidden") return null;
 
   if (state.status === "loading") {

@@ -137,6 +137,10 @@ function parseInput(value: unknown): CareerGoalNarrativeRequestInput | null {
     paceLabel,
     riskLevel: value.riskLevel as CareerGoalNarrativeRequestInput["riskLevel"],
     recommendedRoleNames,
+    targetDirectionStatus:
+      typeof value.targetDirectionStatus === "string"
+        ? value.targetDirectionStatus
+        : null,
   };
 }
 

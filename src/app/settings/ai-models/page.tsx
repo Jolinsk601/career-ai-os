@@ -206,18 +206,10 @@ function SettingsContent({
           <span className="mx-2 text-blue-200">·</span>
           <code className="rounded bg-white px-2 py-0.5 text-xs text-slate-700">{settings.selected.model}</code>
           <span className="mx-2 text-blue-200">·</span>
-          {selectedProvider?.hasUserKey
-            ? "使用你的 API Key"
-            : selectedProvider?.platformAvailable
-              ? "使用平台额度"
-              : "尚未配置可用 Key"}
+          使用平台额度
         </p>
         <p className="mt-2 text-xs leading-6 text-slate-500">
-          {selectedProvider?.hasUserKey
-            ? "调用会使用你自己的 API Key，不占平台额度，只做防滥用限速。"
-            : selectedProvider?.platformAvailable
-              ? "调用使用平台额度：登录用户每天 30 次；填写自己的 Key 不占平台额度。"
-              : "当前供应商没有平台额度，需要先在下面填写你的 API Key 才能使用。"}
+          默认使用平台托管模型。登录用户每天 30 次免费额度。
         </p>
       </section>
 
@@ -238,84 +230,7 @@ function SettingsContent({
         ))}
       </div>
 
-      <ExportDataCard />
     </div>
-  );
-}
-
-function ExportDataCard() {
-  const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
-  const [error, setError] = useState<string | null>(null);
-
-  const downloadExport = async () => {
-    if (status === "loading") return;
-    setStatus("loading");
-    setError(null);
-    try {
-      const response = await fetch("/api/user/export", { cache: "no-store" });
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => ({}))) as {
-          error?: string;
-          message?: string;
-        };
-        throw new Error(
-          payload.message ?? payload.error ?? `导出失败（${response.status}）。`,
-        );
-      }
-      const blob = await response.blob();
-      const disposition = response.headers.get("Content-Disposition") ?? "";
-      const matched = disposition.match(/filename="?([^";]+)"?/);
-      const fileName =
-        matched?.[1] ??
-        `career-os-export-${new Date().toISOString().slice(0, 10)}.json`;
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = fileName;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(url);
-      setStatus("success");
-    } catch (downloadError) {
-      setStatus("error");
-      setError(
-        downloadError instanceof Error
-          ? downloadError.message
-          : "导出失败，请稍后重试。",
-      );
-    }
-  };
-
-  return (
-    <section className="mt-6 rounded-[1.75rem] border border-white bg-white/85 p-5 shadow-[0_18px_45px_-30px_rgba(15,23,42,0.4)] backdrop-blur-xl sm:p-6" aria-labelledby="export-data-title">
-      <h2 id="export-data-title" className="text-base font-semibold">导出我的数据</h2>
-      <p className="mt-2 text-sm leading-7 text-slate-600">
-        下载一份 JSON，包含你的职业画像、目标岗位、能力结果、成长路线、任务与成长记录、附件清单。
-        不包含密码、登录会话和任何 API Key（明文、密文和后 4 位都不包含）。
-      </p>
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={() => void downloadExport()}
-          disabled={status === "loading"}
-          className="inline-flex h-11 items-center rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white disabled:opacity-50"
-        >
-          {status === "loading" ? "正在生成导出文件…" : "导出我的数据"}
-        </button>
-        <span className="text-xs text-slate-500">
-          数据量较小时直接下载；附件到期后只导出清单。
-        </span>
-      </div>
-      <div className="mt-2 min-h-5" aria-live="polite">
-        {status === "success" ? (
-          <p className="text-xs font-medium text-emerald-700">导出文件已开始下载。</p>
-        ) : null}
-        {status === "error" && error ? (
-          <p className="text-xs font-medium text-rose-600" role="alert">{error}</p>
-        ) : null}
-      </div>
-    </section>
   );
 }
 
@@ -529,107 +444,11 @@ function ProviderCard({
           </label>
         </section>
 
-        <section aria-labelledby={`key-${provider.id}`}>
-          <h4 id={`key-${provider.id}`} className="text-xs font-semibold text-slate-700">你的 API Key</h4>
-          {!canStoreUserKeys ? (
-            <p className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-5 text-amber-800">
-              服务端还没有配置密钥加密主密钥，暂时不能保存用户 Key。请先使用平台额度可用的供应商。
-            </p>
-          ) : provider.hasUserKey && !showKeyInput ? (
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <span className="rounded-xl bg-slate-100 px-3 py-2 text-xs font-medium text-slate-700">
-                ****{provider.keyLast4 ?? "****"}
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowKeyInput(true)}
-                disabled={busy !== null}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 disabled:opacity-40"
-              >
-                重新填写
-              </button>
-              {confirmDelete ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => void deleteKey()}
-                    disabled={busy !== null}
-                    className="rounded-xl bg-rose-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"
-                  >
-                    {busy === "delete" ? "删除中…" : "确认删除"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(false)}
-                    disabled={busy !== null}
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600"
-                  >
-                    取消
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(true)}
-                  disabled={busy !== null}
-                  className="rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-600 disabled:opacity-40"
-                >
-                  删除
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="mt-2">
-              <label htmlFor={`key-input-${provider.id}`} className="sr-only">API Key</label>
-              <input
-                id={`key-input-${provider.id}`}
-                type="password"
-                value={keyInput}
-                onChange={(event) => setKeyInput(event.target.value)}
-                placeholder={`粘贴 ${provider.label} 的 API Key（8–300 位）`}
-                autoComplete="off"
-                spellCheck={false}
-                disabled={busy !== null}
-                className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
-              />
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void saveKey()}
-                  disabled={busy !== null || keyInput.trim().length === 0}
-                  className="rounded-xl bg-slate-950 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40"
-                >
-                  {busy === "key" ? "保存中…" : "保存 Key"}
-                </button>
-                {provider.hasUserKey ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowKeyInput(false);
-                      setKeyInput("");
-                    }}
-                    disabled={busy !== null}
-                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600"
-                  >
-                    取消
-                  </button>
-                ) : null}
-                <span className="text-[11px] text-slate-400">Key 只提交给服务端加密保存，页面只显示后 4 位。</span>
-              </div>
-            </div>
-          )}
-
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void testConnection()}
-              disabled={busy !== null || (!provider.hasUserKey && !canUseWithoutKey)}
-              className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-700 disabled:opacity-40"
-            >
-              {busy === "test" ? "测试中…" : "测试连通性"}
-            </button>
-            <span className="text-[11px] leading-5 text-slate-400">测试会真实调用一次该供应商。</span>
-          </div>
+        <section aria-labelledby={`platform-${provider.id}`}>
+          <h4 id={`platform-${provider.id}`} className="text-xs font-semibold text-slate-700">平台托管</h4>
+          <p className="mt-2 text-[11px] leading-5 text-slate-500">
+            模型由平台托管，使用今日免费额度。不需要填写 API Key。
+          </p>
         </section>
       </div>
 

@@ -126,12 +126,15 @@ export interface UserDataRepository {
   setRateLimitBlock(key: string, blockedUntilIso: string, nowIso: string): Promise<void>;
   clearRateLimitEvents(bucket: string, subject: string): Promise<void>;
   listUserMemories(userId: string): Promise<UserMemory[]>;
+  /** 日限额按账号汇总全部 AI 功能，feature 参数不参与过滤。 */
   countAIUsageRecords(
     userId: string,
     feature: AIUsageFeature,
     startAt: string,
     endAt: string,
   ): Promise<number>;
+  /** 物理删除该用户的数据库记录（含工作区、会话、附件元数据、用量）。 */
+  deleteUserAccount(userId: string): Promise<void>;
   sumAIUsageTokens(
     userId: string,
     startAt: string,

@@ -334,7 +334,7 @@ function JDAnalysisResult({
               </p>
             ) : (
               <p className="mt-4 text-xs font-medium text-emerald-700">
-                已保存到 Career OS，可供后续 Gap 分析与成长路线读取。
+                已保存到 职引，可供后续 Gap 分析与成长路线读取。
               </p>
             )}
           </div>
@@ -464,9 +464,6 @@ function CompetencySection({
                 <h3 className="font-semibold text-slate-900">
                   {requirement.competencyName}
                 </h3>
-                <p className="mt-1 font-mono text-[11px] text-slate-400">
-                  {requirement.competencyId}
-                </p>
               </div>
               <div>
                 <span className={`inline-flex rounded-lg px-2.5 py-1.5 text-xs font-semibold ${badgeClass}`}>
