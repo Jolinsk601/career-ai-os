@@ -473,7 +473,7 @@ function ResumeUploadPanel({
         </div>
         <textarea ref={pasteRef} value={resumeText} onFocus={() => { if (!hasPrivacyConsent()) setShowConsent(true); }} onChange={(event) => { setResumeText(event.target.value); if (event.target.value) setResumeFile(null); setError(null); }} rows={6} placeholder="粘贴工作经历、项目经历和技能信息…" className="w-full resize-y rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm leading-7 outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-100" />
         {error ? <p className="mt-3 text-xs font-medium text-rose-600" role="alert">{error}</p> : null}
-        {error && /加密|扫描|图片|过大|无法提取|10MB/.test(error) ? (
+        {error && /加密|扫描|图片|过大|无法提取|10MB|粘贴文本|不是有效的 PDF|文件为空/.test(error) ? (
           <button
             type="button"
             onClick={() => {

@@ -42,7 +42,11 @@ export function validateResumeFile(
   const mime = candidate.mimeType.toLocaleLowerCase();
 
   if (!candidate.fileName.trim() || candidate.size <= 0) {
-    return { ok: false, code: "EMPTY_FILE", message: "文件为空，请重新选择。" };
+    return {
+      ok: false,
+      code: "EMPTY_FILE",
+      message: "文件为空，请重新选择，或改为粘贴文本简历。",
+    };
   }
 
   if (extension === ".docx" || mime.includes("wordprocessingml")) {
@@ -91,7 +95,8 @@ export function checkResumeSignature(
     if (header === "%PDF-") return { ok: true };
     return {
       ok: false,
-      message: "这个文件不是有效的 PDF，请重新导出后再上传。",
+      message:
+        "这个文件不是有效的 PDF，请重新导出后再上传，或一键切换为粘贴文本简历。",
     };
   }
   const isZip =

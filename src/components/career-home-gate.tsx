@@ -261,8 +261,9 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
         <section className="pb-6 pt-5" aria-labelledby="dashboard-title">
           <div className="flex items-end justify-between gap-4">
             <div>
-              <p className="text-xs font-semibold tracking-[0.18em] text-blue-600">CAREER OS DASHBOARD</p>
-              <h1 id="dashboard-title" className="mt-1.5 text-3xl font-semibold tracking-[-0.035em]">职业成长工作台</h1>
+              <p className="text-xs font-semibold tracking-[0.18em] text-blue-600">职业成长工作台</p>
+              <h1 id="dashboard-title" className="mt-1.5 text-3xl font-semibold tracking-[-0.035em]">职引</h1>
+              <p className="mt-2 text-sm font-medium text-slate-600">职引 - AI产品经理成长教练</p>
             </div>
             <Link href="/career-goals" className="text-xs font-semibold text-blue-600 hover:text-blue-700">调整职业目标 →</Link>
           </div>
