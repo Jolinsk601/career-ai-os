@@ -30,6 +30,35 @@ export function getCanonicalSupportedRoleName(): string {
   return getCareerCompetencyModel(SUPPORTED_ROLE_DISPLAY_NAME)?.role ?? "AI产品经理";
 }
 
+/** 方向推荐下线后，正式目标只锁定 AI 产品经理。 */
+export function buildLockedAiProductManagerGoal(
+  profileId: string,
+  now = new Date().toISOString(),
+): CareerGoal {
+  const roleName = getCanonicalSupportedRoleName();
+  return {
+    goalId: "ai-product-manager",
+    templateGoalId: "ai-product-manager",
+    profileId,
+    roleName,
+    roleCategory: "AI产品",
+    description: "评估当前背景切入或进阶 AI 产品经理的可行性，并生成专属学习路线。",
+    matchScore: 0,
+    matchReasons: [],
+    requiredAbilities: [
+      "产品设计能力",
+      "LLM应用能力",
+      "Agent设计能力",
+      "AI场景判断能力",
+    ],
+    userCurrentAdvantages: [],
+    userGapPreview: [],
+    source: "recommended",
+    selected: true,
+    createdAt: now,
+  };
+}
+
 /**
  * 仅用于展示：把数据里的“AI产品经理 / AI产品负责人”这类写法统一成
  * “AI 产品…”，避免中英文之间缺空格。数据层名称保持不变。

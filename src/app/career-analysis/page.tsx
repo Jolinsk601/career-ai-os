@@ -5,13 +5,13 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { BackButton } from "@/components/back-button";
+import { describeAiError, isAiClientError } from "@/lib/ai-client-error";
 import {
   loadCareerGoalAnalysis,
   loadGrowthRoadmap,
   loadUserProfile,
   saveCareerGoalAnalysis,
 } from "@/lib/career-session-storage";
-import { formatRoleNameForDisplay } from "@/lib/supported-career-goal";
 import { careerGoalAnalysisService } from "@/services/career-goal-analysis";
 import {
   buildTimelineRiskWarnings,
@@ -37,6 +37,7 @@ export default function CareerAnalysisPage() {
   const [status, setStatus] = useState<PageStatus>("loading");
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [analysis, setAnalysis] = useState<CareerGoalAnalysis | null>(null);
+  const [failureMessage, setFailureMessage] = useState<string | null>(null);
   // 报告生成失败时用户可以在原地重试；递增这个计数器会重新触发下面的 effect。
   const [retryToken, setRetryToken] = useState(0);
   // 本次是否刚刚触发过一次新的报告生成（而不是直接读缓存）。无论游客还是已登录用户，
@@ -53,6 +54,7 @@ export default function CareerAnalysisPage() {
 
     const load = async () => {
       setStatus("loading");
+      setFailureMessage(null);
       const savedProfile = loadUserProfile();
       if (!savedProfile) {
         setStatus("missing-profile");
@@ -106,7 +108,16 @@ export default function CareerAnalysisPage() {
         setStatus("ready");
       } catch (loadError) {
         console.error("[CareerGoalAnalysis] 报告生成/校准失败：", loadError);
-        if (!isCancelled) setStatus("error");
+        if (!isCancelled) {
+          setFailureMessage(
+            isAiClientError(loadError)
+              ? describeAiError(loadError).message
+              : loadError instanceof Error && loadError.message
+                ? loadError.message
+                : describeAiError(loadError).message,
+          );
+          setStatus("error");
+        }
       }
     };
 
@@ -153,7 +164,8 @@ export default function CareerAnalysisPage() {
           <section className="mx-auto mt-24 max-w-xl rounded-[2rem] border border-white bg-white/80 p-8 text-center shadow-xl shadow-slate-200/60 backdrop-blur-xl">
             <h1 className="text-2xl font-semibold tracking-tight">报告生成失败</h1>
             <p className="mt-3 text-sm leading-7 text-slate-500">
-              生成职业发展分析报告时出现问题，不影响你已经完成的职业画像。可以重新生成，或者先跳过报告，直接查看目标推荐。
+              {failureMessage ??
+                "生成职业发展分析报告时出现问题。可以重新生成，或者先跳过报告。"}
             </p>
             <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
               <button
@@ -168,7 +180,7 @@ export default function CareerAnalysisPage() {
                 onClick={() => router.push("/career-goals")}
                 className="inline-flex h-11 items-center justify-center rounded-xl border border-slate-200 px-5 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
               >
-                跳过报告，查看目标推荐
+                跳过报告，去上传简历与 JD
               </button>
             </div>
             <Link href="/onboarding" className="mt-4 inline-block text-xs font-medium text-slate-400 underline-offset-2 hover:text-slate-600 hover:underline">
@@ -178,9 +190,11 @@ export default function CareerAnalysisPage() {
         ) : profile && analysis && riskStyle ? (
           <div className="pb-16 pt-12 sm:pt-16">
             <section>
-              <p className="text-xs font-semibold tracking-[0.18em] text-blue-600">CAREER GOAL ANALYSIS</p>
+              <p className="text-xs font-semibold tracking-[0.08em] text-slate-500">职引 - AI产品经理成长教练</p>
               <h1 className="mt-3 text-3xl font-semibold tracking-[-0.035em] sm:text-4xl">
-                你的职业发展分析报告
+                {profile.careerState === "career-change"
+                  ? "你的转型发展分析报告"
+                  : "你的职业发展分析报告"}
               </h1>
               <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-500">
                 {analysis.targetInsight.summary}
@@ -277,43 +291,21 @@ export default function CareerAnalysisPage() {
               <p className="mt-4 text-sm leading-7 text-slate-500">{analysis.transferableSkills.note}</p>
             </section>
 
-            {/* 模块5：职业方向推荐预览 */}
-            <section className="mt-6 rounded-[2rem] border border-white/90 bg-white/75 p-6 shadow-[0_24px_70px_-35px_rgba(30,41,59,0.3)] backdrop-blur-2xl sm:p-8">
-              <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">基于以上分析，我们初步推荐</h2>
-              <div className="mt-5 grid gap-3 sm:grid-cols-3">
-                {analysis.recommendedCareerPaths.map((path) => (
-                  <div key={path.goalId} className="rounded-2xl border border-slate-100 bg-white p-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-sm font-semibold text-slate-900">{formatRoleNameForDisplay(path.roleName)}</p>
-                      <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
-                        {Math.round(path.matchScore * 100)}%
-                      </span>
-                    </div>
-                    <p className="mt-2 text-xs leading-6 text-slate-500">{path.topReason}</p>
-                  </div>
-                ))}
-              </div>
-
+            <section className="mt-6 px-4 py-6 text-center">
               {analysis.riskWarnings.length > 0 ? (
-                <div className="mt-5 rounded-2xl border border-amber-100 bg-amber-50/70 p-4">
+                <div className="mb-4 text-left">
                   {analysis.riskWarnings.map((warning) => (
-                    <p key={warning} className="text-xs leading-6 text-amber-800">⚠ {warning}</p>
+                    <p key={warning} className="text-xs leading-6 text-amber-800">{warning}</p>
                   ))}
                 </div>
               ) : null}
-
-              {isFreshGeneration ? (
-                <div className="mt-6 flex justify-center">
-                  <button
-                    type="button"
-                    onClick={() => router.push("/career-goals")}
-                    className="inline-flex h-11 items-center gap-2 rounded-xl bg-slate-950 px-6 text-sm font-semibold text-white transition hover:bg-slate-800"
-                  >
-                    查看完整推荐并选择方向
-                    <span aria-hidden="true">→</span>
-                  </button>
-                </div>
-              ) : null}
+              <button
+                type="button"
+                onClick={() => router.push("/career-goals")}
+                className="inline-flex h-12 items-center justify-center rounded-xl bg-slate-950 px-6 text-sm font-semibold text-white transition hover:bg-slate-800"
+              >
+                下一步：上传简历与目标 AI 产品经理岗位 JD，生成专属学习路线
+              </button>
             </section>
 
             {/* 免责声明 */}

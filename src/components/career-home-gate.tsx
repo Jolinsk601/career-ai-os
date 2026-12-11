@@ -67,7 +67,7 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
       <main className="flex min-h-svh items-center justify-center bg-[#f7f9fc]">
         <div className="text-center text-sm text-slate-500">
           <span className="mx-auto mb-4 block size-7 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600" />
-          正在加载你的 Career OS…
+          正在加载你的 职引…
         </div>
       </main>
     );
@@ -135,11 +135,17 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
         createCareerGapAnalysisContext(activeTargetRoleProfile, calibration),
       ),
   );
+  const calibrationAssessed =
+    calibration?.profileId === profile.id &&
+    calibration.goalId === goal.goalId &&
+    calibration.abilityAssessments.some(
+      (item) => item.assessmentStatus === "assessed" && item.level,
+    );
   const abilityMatchScore = hasCurrentGapAnalysis
     ? Math.max(0, Math.min(1, 1 - (gapAnalysis?.overallGapScore ?? 1)))
-    : calibration?.profileId === profile.id && calibration.goalId === goal.goalId
-    ? calibration.targetMatchScore
-    : 0;
+    : calibrationAssessed
+      ? calibration.targetMatchScore
+      : null;
   const displayedTargetRole =
     activeTargetRoleProfile?.companyName
       ? `${formatRoleNameForDisplay(activeTargetRoleProfile.targetRoleName)} · ${activeTargetRoleProfile.companyName}`
@@ -211,14 +217,14 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
 
       <div className="relative mx-auto w-full max-w-7xl px-5 py-5 sm:px-8 lg:px-12">
         <header className="flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-3" aria-label="职引 Career OS 首页">
+          <Link href="/" className="flex items-center gap-3" aria-label="职引 首页">
             <div className="relative flex size-10 items-center justify-center rounded-xl bg-slate-950 text-white shadow-lg shadow-slate-950/15">
               <span aria-hidden="true">✦</span>
               <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-[#f6f8fc] bg-cyan-400" />
             </div>
             <div>
               <p className="text-sm font-semibold">职引</p>
-              <p className="text-[10px] uppercase tracking-[0.22em] text-slate-400">AI Career OS</p>
+              <p className="text-[10px] uppercase tracking-[0.22em] text-slate-400">AI产品经理成长教练</p>
             </div>
           </Link>
           <UserAccountEntry />
@@ -255,8 +261,9 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
         <section className="pb-6 pt-5" aria-labelledby="dashboard-title">
           <div className="flex items-end justify-between gap-4">
             <div>
-              <p className="text-xs font-semibold tracking-[0.18em] text-blue-600">CAREER OS DASHBOARD</p>
-              <h1 id="dashboard-title" className="mt-1.5 text-3xl font-semibold tracking-[-0.035em]">职业成长工作台</h1>
+              <p className="text-xs font-semibold tracking-[0.18em] text-blue-600">职业成长工作台</p>
+              <h1 id="dashboard-title" className="mt-1.5 text-3xl font-semibold tracking-[-0.035em]">职引</h1>
+              <p className="mt-2 text-sm font-medium text-slate-600">职引 - AI产品经理成长教练</p>
             </div>
             <Link href="/career-goals" className="text-xs font-semibold text-blue-600 hover:text-blue-700">调整职业目标 →</Link>
           </div>
@@ -283,7 +290,14 @@ export function CareerHomeGate({ children }: CareerHomeGateProps) {
                 <StatusItem label="目标岗位" value={displayedTargetRole} />
                 <StatusItem label="目标周期" value={roadmap ? `${roadmap.targetDurationDays} 天` : profile.careerPreference.targetPeriod ?? "待设置"} />
                 <StatusItem label="当前阶段" value={currentStage?.stageName ?? "系统同步中"} />
-                <StatusItem label="能力匹配度" value={`${Math.round(abilityMatchScore * 100)}%`} />
+                <StatusItem
+                  label="能力匹配度"
+                  value={
+                    abilityMatchScore === null
+                      ? "待评估"
+                      : `${Math.round(abilityMatchScore * 100)}%`
+                  }
+                />
               </div>
             </div>
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">

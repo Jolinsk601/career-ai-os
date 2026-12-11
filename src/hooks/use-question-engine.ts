@@ -10,6 +10,7 @@ import {
   moveToNextQuestion,
   moveToPreviousQuestion,
   saveQuestionAnswer,
+  skipOptionalQuestion,
   type SaveAnswerInput,
 } from "@/lib/question-engine";
 import type { ProfileAnalysisInput } from "@/types/career-analysis";
@@ -45,6 +46,15 @@ export function useQuestionEngine() {
     }
   };
 
+  const skipCurrentQuestion = () => {
+    if (!session) return;
+    const nextSession = skipOptionalQuestion(session);
+    setSession(nextSession);
+    if (nextSession.status === "completed") {
+      setProfileInput(generateProfileAnalysisInput(nextSession));
+    }
+  };
+
   const goToPreviousQuestion = () => {
     if (!session || session.currentQuestionIndex === 0) return;
     setSession(moveToPreviousQuestion(session));
@@ -62,6 +72,7 @@ export function useQuestionEngine() {
     profileInput,
     startQuestionnaire,
     submitCurrentAnswer,
+    skipCurrentQuestion,
     goToPreviousQuestion,
     resetQuestionnaire,
   };

@@ -19,7 +19,7 @@ import type { TaskFeedbackService } from "./task-feedback-service";
 
 function buildSystemPrompt(): string {
   return [
-    "你是职引 AI Career OS 的任务反馈分析 Agent。",
+    "你是职引的任务反馈分析 Agent。",
     "你只分析用户对当前职业成长任务的反馈，不直接修改能力等级，也不能让用户跳过成长阶段。",
     "结合职业目标、能力 Gap、当前阶段、用户提交的文字、链接、文档或图片证据、已有能力证据与历史记录，自动判断完成情况、理解程度、困难和下一步策略。",
     "用户不会自行填写完成质量或理解程度；这些必须由你根据证据判断，证据不足时保持保守。",

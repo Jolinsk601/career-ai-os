@@ -224,6 +224,12 @@ function GrowthRoadmapPage() {
     const goal = loadSelectedCareerGoal();
     const gapAnalysis = loadCareerGapAnalysis();
     if (!profile || !goal || !gapAnalysis) return null;
+    if (
+      current.roadmapStatus === "executing" ||
+      current.roadmapStatus === "completed"
+    ) {
+      return current;
+    }
     const targetProfile = loadActiveTargetRoleProfile(goal.goalId);
     const input = {
       ...createGrowthRoadmapInput(
@@ -719,11 +725,7 @@ function LifecycleActions(props: RoadmapContentProps) {
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
-            disabled={
-              props.roadmap.verificationItems.length > 0 ||
-              blockForCalibration ||
-              isSaving
-            }
+            disabled={blockForCalibration || isSaving}
             onClick={() => void props.onStart()}
             className="rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -740,7 +742,7 @@ function LifecycleActions(props: RoadmapContentProps) {
             </p>
           ) : props.roadmap.verificationItems.length > 0 ? (
             <p className="text-xs text-amber-700">
-              还有待验证能力，需先完成验证才能开始执行
+              还有待验证能力。这些能力不会被写进学习任务，可以直接开始执行。
             </p>
           ) : null}
         </div>

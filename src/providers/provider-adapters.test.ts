@@ -135,12 +135,20 @@ test("供应商返回非 JSON 内容时报 AIProviderResponseError，而不是�
 });
 
 test("HTTP 4xx 抛错且不重试成假成功", async () => {
-  mockFetch({ error: "invalid key" }, 401);
+  mockFetch({ error: { message: "invalid key sk-secret-value", code: "invalid_api_key" } }, 401);
   const adapter = createProviderAdapter(getProviderDefinition("openai")!, {
     apiKey: "bad",
     model: "gpt-4.1-mini",
   });
-  await assert.rejects(() => adapter.generateJson(request), /HTTP 401/);
+  await assert.rejects(
+    () => adapter.generateJson(request),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, /鉴权失败（HTTP 401）/);
+      assert.equal(error.message.includes("sk-secret-value"), false);
+      return true;
+    },
+  );
 });
 
 test("自建网关覆盖时只替换 origin，不把两段地址拼接", async () => {

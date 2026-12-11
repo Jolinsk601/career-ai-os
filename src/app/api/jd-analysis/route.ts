@@ -1,3 +1,4 @@
+import { httpStatusForAiCode } from "@/lib/ai-client-error";
 import { aiGateway } from "@/services/ai-gateway";
 import { resolveAIUsagePrincipal } from "@/services/ai-usage-identity";
 import { AIUsageError } from "@/services/ai-usage-service";
@@ -92,16 +93,18 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ analysis });
   } catch (error) {
     if (error instanceof AIUsageError) {
+      console.error(`[jd-analysis] ${error.code}`);
       return Response.json(
         { success: false, error: error.code, message: error.message },
-        { status: 429 },
+        { status: httpStatusForAiCode(error.code) },
       );
     }
     const message =
       error instanceof Error ? error.message : "目标岗位画像生成失败。";
+    console.error(`[jd-analysis] ${message}`);
     const isConfigurationError = message.includes("DEEPSEEK_API_KEY");
     return Response.json(
-      { error: message },
+      { error: message, message },
       { status: isConfigurationError ? 503 : 422 },
     );
   }

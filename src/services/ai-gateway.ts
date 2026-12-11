@@ -89,10 +89,8 @@ export const aiGatewayProvider: AIProvider = new AIGatewayProvider();
 
 export class AIGateway {
   /**
-   * 统一入口：解析用户选择的供应商与 Key → 按 Key 来源判定额度 → 执行 → 记账。
-   *
-   * - 平台 Key：走每日次数/Token 额度（aiUsageService）。
-   * - 用户自填 Key：不占平台额度，只做小时级防滥用限速（rateLimitService）。
+   * 统一入口：只使用环境变量托管的平台模型，并计入每日额度。
+   * 不读取用户保存的个人 API Key，也不能用它跳过日限额。
    */
   async execute<T>(
     principal: AIUsagePrincipal,
@@ -102,7 +100,7 @@ export class AIGateway {
     const runtime = await aiModelSettingsService.resolveRuntime(principal);
     const resolvedPrincipal: AIUsagePrincipal = {
       ...principal,
-      keySource: runtime.keySource,
+      keySource: "platform",
     };
 
     // 游客：先过 IP 维度防刷，再走 cookie 的每日额度（BUG-REAL-03）。
@@ -116,16 +114,7 @@ export class AIGateway {
       await rateLimitService.recordGuestAiIp(resolvedPrincipal.ip);
     }
 
-    let reservation: AIUsageReservation | null = null;
-    if (runtime.keySource === "user") {
-      const gate = await rateLimitService.checkUserKeyAiCall(resolvedPrincipal.id);
-      if (!gate.allowed) {
-        throw new AIUsageError("DAILY_LIMIT_REACHED", gate.message);
-      }
-      await rateLimitService.recordUserKeyAiCall(resolvedPrincipal.id);
-    } else {
-      reservation = await aiUsageService.beginUsage(resolvedPrincipal, feature);
-    }
+    const reservation = await aiUsageService.beginUsage(resolvedPrincipal, feature);
 
     const context: AIGatewayContext = {
       adapter: createProviderAdapter(runtime.provider, {

@@ -30,6 +30,40 @@ const gapLevelRanks: Record<GapLevel, number> = {
   none: 3,
 };
 
+/**
+ * 全站匹配度唯一公式：只统计已评估项，当前等级覆盖目标等级的比例。
+ * 没有已评估项时返回 null，调用方不要把它显示成默认 0%。
+ */
+export function calculateRankCoverageScore(
+  pairs: ReadonlyArray<{ currentRank: number | null; targetRank: number }>,
+): number | null {
+  const assessed = pairs.filter(
+    (pair) => pair.currentRank !== null && pair.targetRank > 0,
+  );
+  if (assessed.length === 0) return null;
+  const earned = assessed.reduce(
+    (total, pair) => total + Math.min(pair.currentRank ?? 0, pair.targetRank),
+    0,
+  );
+  const possible = assessed.reduce((total, pair) => total + pair.targetRank, 0);
+  return Number((earned / possible).toFixed(2));
+}
+
+/** 简历校准后、JD 尚未拆解时的初始匹配度。目标等级用模型的负责线 Lv3。 */
+export function calculateCalibrationMatchScore(
+  calibration: Pick<CareerProfileCalibration, "abilityAssessments"> | null | undefined,
+): number | null {
+  if (!calibration) return null;
+  const targetRank = competencyLevelToRank("Lv3");
+  return calculateRankCoverageScore(
+    calibration.abilityAssessments.flatMap((item) =>
+      item.assessmentStatus === "assessed" && item.level
+        ? [{ currentRank: competencyLevelToRank(item.level), targetRank }]
+        : [],
+    ),
+  );
+}
+
 export interface CareerMatchMetrics {
   currentAbilities: CurrentAbility[];
   requiredAbilities: RequiredCareerAbility[];
@@ -352,19 +386,15 @@ export function calculateCareerMatchMetrics(
   const assessedGaps = abilityGaps.filter(
     (gap) => gap.assessmentStatus !== "unknown",
   );
-  const earned = assessedGaps.reduce((total, gap) => {
-    if (gap.currentLevel === null) return total;
-    return total + Math.min(
-      competencyLevelToRank(gap.currentLevel),
-      competencyLevelToRank(gap.targetLevel),
-    );
-  }, 0);
-  const possible = assessedGaps.reduce(
-    (total, gap) => total + competencyLevelToRank(gap.targetLevel),
-    0,
-  );
-  const matchScore = possible === 0 ? 0 : Number((earned / possible).toFixed(2));
-  const gapScore = possible === 0 ? 0 : Number((1 - matchScore).toFixed(2));
+  const matchScore =
+    calculateRankCoverageScore(
+      assessedGaps.map((gap) => ({
+        currentRank:
+          gap.currentLevel === null ? null : competencyLevelToRank(gap.currentLevel),
+        targetRank: competencyLevelToRank(gap.targetLevel),
+      })),
+    ) ?? 0;
+  const gapScore = Number((1 - matchScore).toFixed(2));
   const summary = {
     assessedCount: assessedGaps.length,
     totalCount: abilityGaps.length,

@@ -246,13 +246,15 @@ export class DeepSeekCompetencyReasoner implements CompetencyReasoner {
 
     const output = await this.provider.generateJson({
       systemPrompt: [
-        "你是 Career OS 的 Career Competency Reasoner。",
+        "你是职引的 Career Competency Reasoner。",
         "必须依据输入的能力模型、每个评价维度的 Lv0-Lv4 锚点以及经历事实完成评估。",
         "禁止使用关键词数量、工作年限或职位名称直接决定等级；禁止补充输入中不存在的经历。",
         "assessmentStatus=\"assessed\" 时必须覆盖模型中的全部评价维度，综合等级应遵守模型的 levelDecisionRule；assessmentStatus=\"unknown\" 时维度判断必须为空数组。",
         "能力等级判断规则：如果用户经历中没有任何与该 competency 相关的证据，不得输出 Lv1 或任何具体等级。必须返回 level=null、assessmentStatus=\"unknown\"、confidence=0、dimensionAssessments=[]、evidence=[]。",
         "Unknown 表示缺少验证材料，不代表能力不足。不要用文字暗示“无法评估”却仍然给出等级数字；无证据时 reasoning、level 与 assessmentStatus 必须一致。",
         "只有存在可追溯 evidence 时才能返回 assessmentStatus=\"assessed\" 和 Lv0-Lv4；此时 reasoning 不得出现“无法评估”“暂无证据”等矛盾表述。",
+        "一条经历优先匹配最核心的 1–2 项能力，不要把同一段经历铺到所有能力上；其余能力保持 unknown。",
+        "已有可追溯 evidence 且 assessmentStatus 为 assessed 时，level 至少为 Lv2，不要把有证据的能力评成 Lv1。",
         "reasoning 必须说明经历事实如何符合具体等级锚点，例如完整闭环、负责范围和业务影响。",
         "evidence 只能引用输入的 factId；最终 statement 和 sourceReference 将由服务端根据 factId 回填，禁止自行杜撰。",
         "evidence.strength 的含义：direct 表示证据直接、明确地证明该经历事实符合对应评价维度的具体行为要求；supporting 表示证据间接支持该维度，但不是直接对应，需要结合其他证据佐证；weak 表示证据相关性弱，只能提供有限支持。",

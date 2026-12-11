@@ -1,8 +1,10 @@
 import "server-only";
 
 import { userDataRepository } from "@/data/repository";
-import { buildDailyQuotaMessage } from "@/lib/quota-message";
-import { loadRateLimitConfig } from "@/lib/rate-limit-policy";
+import {
+  DAILY_AI_QUOTA_EXHAUSTED_MESSAGE,
+  buildDailyQuotaMessage,
+} from "@/lib/quota-message";
 import type { UserDataRepository } from "@/data/user-data-repository";
 import type {
   AIUsageFeature,
@@ -12,11 +14,11 @@ import type {
   AIUsageTokenCount,
 } from "@/types/ai-usage";
 
-// 默认值：登录 50 次/天、50 万 token/天，游客 3 次/天（用户 2026-11-29 拍板）。
+// 默认值：登录用户每天 30 次、30 万 token，游客每天 3 次。
 const GUEST_DAILY_LIMIT = 3;
-const USER_DAILY_LIMIT = 50;
+const USER_DAILY_LIMIT = 30;
 const GUEST_DAILY_TOKEN_LIMIT = 120_000;
-const USER_DAILY_TOKEN_LIMIT = 500_000;
+const USER_DAILY_TOKEN_LIMIT = 300_000;
 const CHINA_TIME_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 export type AIUsageErrorCode =
@@ -68,8 +70,6 @@ function getDailyLimit(
   feature: AIUsageFeature,
 ): number | null {
   if (principal.userType === "developer") return null;
-  // 用户自填 Key 不占平台额度，只做小时级防滥用限速。
-  if (principal.keySource === "user") return null;
   void feature;
   return principal.userType === "guest"
     ? readPositiveInteger(
@@ -87,7 +87,6 @@ function getDailyTokenLimit(
   feature: AIUsageFeature,
 ): number | null {
   if (principal.userType === "developer") return null;
-  if (principal.keySource === "user") return null;
   void feature;
   return principal.userType === "guest"
     ? readPositiveInteger(
@@ -123,7 +122,7 @@ export class AIUsageService {
     if (count >= dailyLimit) {
       throw new AIUsageError(
         "DAILY_LIMIT_REACHED",
-        buildDailyQuotaMessage({ kind: "calls", limit: dailyLimit, now }),
+        DAILY_AI_QUOTA_EXHAUSTED_MESSAGE,
       );
     }
   }
@@ -167,11 +166,7 @@ export class AIUsageService {
     if (!reserved) {
       throw new AIUsageError(
         "DAILY_LIMIT_REACHED",
-        buildDailyQuotaMessage({
-          kind: "calls",
-          limit: dailyLimit ?? loadRateLimitConfig().aiPlatformUserDailyCalls,
-          now,
-        }),
+        DAILY_AI_QUOTA_EXHAUSTED_MESSAGE,
       );
     }
 
@@ -191,6 +186,25 @@ export class AIUsageService {
         "本次AI分析预计超出今日Token预算",
       );
     }
+  }
+
+  async getDailyQuota(
+    principal: AIUsagePrincipal,
+    now = new Date(),
+  ): Promise<{ used: number; limit: number | null; remaining: number | null }> {
+    const limit = getDailyLimit(principal, "career_coach");
+    const { startAt, endAt } = getChinaDayBounds(now);
+    const used = await this.repository.countAIUsageRecords(
+      principal.id,
+      "career_coach",
+      startAt,
+      endAt,
+    );
+    return {
+      used,
+      limit,
+      remaining: limit === null ? null : Math.max(0, limit - used),
+    };
   }
 
   async recordUsage(

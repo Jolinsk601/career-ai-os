@@ -9,6 +9,8 @@ import type { CareerGapAnalysis } from "@/types/career-analysis";
 import type { CareerGoal } from "@/types/career-goal";
 import type { GrowthRecord } from "@/types/task-agent";
 import type { UserProfile } from "@/types/user-profile";
+import { calculateCalibrationMatchScore } from "@/lib/career-match-metrics";
+import type { CareerProfileCalibration } from "@/types/career-profile";
 import { competencyLevelToRank } from "@/utils/careerCompetency";
 
 function uniqueEvidence(values: readonly string[]): string[] {
@@ -50,6 +52,7 @@ export function buildAbilityProfile(
   careerGoal: CareerGoal,
   growthRecord: GrowthRecord | null,
   gapAnalysis?: CareerGapAnalysis | null,
+  calibration?: CareerProfileCalibration | null,
 ): AbilityProfile {
   const abilityByCompetencyId = new Map(
     userProfile.abilityTags.flatMap((ability) =>
@@ -75,12 +78,29 @@ export function buildAbilityProfile(
   const targetGaps = scopedGapAnalysis?.abilityGaps.filter(
     (gap) => gap.assessmentStatus !== "unknown" && gap.currentLevel !== null,
   ) ?? [];
-  const abilities = targetGaps.map((gap) => {
-    const tag = abilityByCompetencyId.get(gap.competencyId);
-    const key = gap.competencyName.toLocaleLowerCase();
-    const history = (changesByAbility.get(key) ?? [])
+  const matchedChangeKeys = new Set<string>();
+  const historyFor = (competencyName: string) => {
+    const key = competencyName.toLocaleLowerCase();
+    const matched = new Map<string, AbilityProgress[]>();
+    for (const [changeKey, changes] of changesByAbility) {
+      const sameName = changeKey === key;
+      const relatedName =
+        key.length >= 4 &&
+        changeKey.length >= 4 &&
+        (changeKey.includes(key) || key.includes(changeKey));
+      if (!sameName && !relatedName) continue;
+      matched.set(changeKey, changes);
+      matchedChangeKeys.add(changeKey);
+    }
+    return [...matched.values()]
+      .flat()
       .toSorted((left, right) => left.updatedAt.localeCompare(right.updatedAt))
       .map(toHistoryEntry);
+  };
+
+  const abilities = targetGaps.map((gap) => {
+    const tag = abilityByCompetencyId.get(gap.competencyId);
+    const history = historyFor(gap.competencyName);
     const gapLevel = gap.currentLevel
       ? competencyLevelToRank(gap.currentLevel)
       : null;
@@ -110,13 +130,43 @@ export function buildAbilityProfile(
     };
   });
 
+  // 任务证据有时记在阶段名上，对不上已评估的岗位能力。
+  // 仍然放进成长中心，避免“成长记录已更新”但页面计数和证据都不动。
+  for (const [changeKey, changes] of changesByAbility) {
+    if (matchedChangeKeys.has(changeKey)) continue;
+    const ordered = [...changes].toSorted((left, right) =>
+      left.updatedAt.localeCompare(right.updatedAt),
+    );
+    const latest = ordered.at(-1);
+    if (!latest) continue;
+    const history = ordered.map(toHistoryEntry);
+    const tag = userProfile.abilityTags.find(
+      (ability) => ability.name.toLocaleLowerCase() === changeKey,
+    );
+    const currentLevel = latest.currentLevel;
+    abilities.push({
+      abilityId: tag?.id ?? latest.abilityId,
+      abilityName: tag?.name ?? latest.abilityName,
+      currentLevel,
+      targetLevel: currentLevel,
+      confidence: latest.currentConfidence ?? tag?.confidence ?? 0.3,
+      gapLevel: 0,
+      growthProgress: 100,
+      evidence: uniqueEvidence([
+        ...(tag?.evidence ?? []),
+        ...history.map((entry) => entry.evidence),
+      ]),
+      growthHistory: history,
+    });
+  }
+
   return {
     profileId: userProfile.id,
     goalId: careerGoal.goalId,
     targetRole: careerGoal.roleName,
     overallMatchScore: scopedGapAnalysis
       ? 1 - scopedGapAnalysis.overallGapScore
-      : 0,
+      : (calculateCalibrationMatchScore(calibration) ?? 0),
     overallGapScore: scopedGapAnalysis?.overallGapScore ?? 0,
     abilities,
     updatedAt:

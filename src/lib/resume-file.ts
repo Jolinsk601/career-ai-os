@@ -42,7 +42,11 @@ export function validateResumeFile(
   const mime = candidate.mimeType.toLocaleLowerCase();
 
   if (!candidate.fileName.trim() || candidate.size <= 0) {
-    return { ok: false, code: "EMPTY_FILE", message: "文件为空，请重新选择。" };
+    return {
+      ok: false,
+      code: "EMPTY_FILE",
+      message: "文件为空，请重新选择，或改为粘贴文本简历。",
+    };
   }
 
   if (extension === ".docx" || mime.includes("wordprocessingml")) {
@@ -57,7 +61,7 @@ export function validateResumeFile(
       return {
         ok: false,
         code: "TOO_LARGE",
-        message: "简历文件不能超过 10MB，请压缩后再上传。",
+        message: "文件过大：简历不能超过 10MB。",
       };
     }
     return { ok: true, kind: "docx" };
@@ -68,7 +72,7 @@ export function validateResumeFile(
       return {
         ok: false,
         code: "TOO_LARGE",
-        message: "简历文件不能超过 10MB，请压缩后再上传。",
+        message: "文件过大：简历不能超过 10MB。",
       };
     }
     return { ok: true, kind: "pdf" };
@@ -91,7 +95,8 @@ export function checkResumeSignature(
     if (header === "%PDF-") return { ok: true };
     return {
       ok: false,
-      message: "这个文件不是有效的 PDF，请重新导出后再上传。",
+      message:
+        "这个文件不是有效的 PDF，请重新导出后再上传，或一键切换为粘贴文本简历。",
     };
   }
   const isZip =
@@ -127,7 +132,7 @@ export function checkResumeText(
       ok: false,
       code: "PDF_NO_TEXT_LAYER",
       message:
-        "这份 PDF 没有可提取的文字（可能是扫描件或图片型 PDF）。请上传可复制文字的 PDF，或改用 .docx、直接粘贴简历文字。",
+        "这份 PDF 是纯图片扫描件，无法提取文字。请改用可复制文字的 PDF，或一键切换为粘贴文本简历。",
     };
   }
   return {

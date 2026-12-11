@@ -518,10 +518,11 @@ export class PgUserDataRepository {
     startAt: string,
     endAt: string,
   ): Promise<number> {
+    void feature;
     const { rows } = await this.query<{ total: string }>(
       `SELECT COUNT(*) AS total FROM ai_usage_records
-       WHERE user_id = $1 AND feature = $2 AND created_at >= $3 AND created_at < $4`,
-      [userId, feature, startAt, endAt],
+       WHERE user_id = $1 AND created_at >= $2 AND created_at < $3`,
+      [userId, startAt, endAt],
     );
     return Number(rows[0].total);
   }
@@ -609,6 +610,12 @@ export class PgUserDataRepository {
       totalTokens: row.total_tokens,
       createdAt: new Date(row.created_at).toISOString(),
     }));
+  }
+
+  async deleteUserAccount(userId: string): Promise<void> {
+    await this.query("DELETE FROM ai_usage_records WHERE user_id = $1", [userId]);
+    await this.query("DELETE FROM rate_limit_events WHERE subject = $1", [userId]);
+    await this.query("DELETE FROM users WHERE id = $1", [userId]);
   }
 }
 

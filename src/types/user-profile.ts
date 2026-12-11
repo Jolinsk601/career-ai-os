@@ -18,6 +18,8 @@ export interface CareerPreference {
   incomeExpectation: string | null;
   targetPeriod: string | null;
   constraints: string[];
+  /** 转型问卷「是否已有目标方向」；旧画像可能没有。 */
+  targetDirectionStatus?: string | null;
 }
 
 /** 根据用户回答形成的可持续更新职业画像。 */

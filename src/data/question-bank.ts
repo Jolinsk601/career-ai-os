@@ -2,8 +2,9 @@ import type { CareerState } from "@/types/career-state";
 import type { QuestionDefinition, QuestionSet } from "@/types/question";
 
 const assetTargetQuestion = {
-  questionText: "5年后希望积累多少资产？",
+  questionText: "5年后希望积累多少资产？（选填）",
   questionType: "single_choice",
+  optional: true,
   options: ["50万以下", "50-100万", "100-300万", "300万以上"],
   allowCustomInput: true,
   outputFields: ["assetTarget", "incomeExpectation"],
@@ -29,7 +30,7 @@ const transferableAbilityOptions = [
   "销售能力",
 ] as const;
 
-/** Career OS V1.1 产品确认题库；四种职业状态分别加载，不合并问题池。 */
+/** 职引 V1.1 产品确认题库；四种职业状态分别加载，不合并问题池。 */
 export const questionBank: Record<CareerState, QuestionSet> = {
   exploring: {
     careerState: "exploring",
@@ -37,7 +38,6 @@ export const questionBank: Record<CareerState, QuestionSet> = {
     title: "探索方向用户",
     userGoals: ["了解自身经历", "提取潜在能力", "收敛兴趣方向", "推荐职业目标"],
     questions: [
-      { questionId: "explore_asset_target", ...assetTargetQuestion },
       {
         questionId: "explore_current_status",
         questionText: "目前更接近哪种情况？",
@@ -88,6 +88,7 @@ export const questionBank: Record<CareerState, QuestionSet> = {
         outputFields: ["targetPeriod"],
         purpose: ["作为成长周期约束。"],
       },
+      { questionId: "explore_asset_target", ...assetTargetQuestion },
     ],
   },
   "career-change": {
@@ -96,7 +97,6 @@ export const questionBank: Record<CareerState, QuestionSet> = {
     title: "转行用户",
     userGoals: ["识别可迁移能力", "找到新方向", "判断能力差距"],
     questions: [
-      { questionId: "transition_asset_target", ...assetTargetQuestion },
       {
         questionId: "transition_current_role",
         questionText: "当前岗位和行业是什么？",
@@ -163,6 +163,7 @@ export const questionBank: Record<CareerState, QuestionSet> = {
         outputFields: ["targetPeriod"],
         purpose: ["规划学习周期。"],
       },
+      { questionId: "transition_asset_target", ...assetTargetQuestion },
     ],
   },
   "career-growth": {
@@ -171,7 +172,6 @@ export const questionBank: Record<CareerState, QuestionSet> = {
     title: "在职成长用户",
     userGoals: ["突破当前职业阶段", "明确下一阶段目标", "识别成长瓶颈"],
     questions: [
-      { questionId: "growth_asset_target", ...assetTargetQuestion },
       {
         questionId: "growth_current_role",
         questionText: "当前岗位和行业是什么？",
@@ -229,6 +229,7 @@ export const questionBank: Record<CareerState, QuestionSet> = {
         outputFields: ["targetPeriod"],
         purpose: ["作为成长规划周期。"],
       },
+      { questionId: "growth_asset_target", ...assetTargetQuestion },
     ],
   },
   "job-seeking": {
@@ -237,7 +238,6 @@ export const questionBank: Record<CareerState, QuestionSet> = {
     title: "待业用户",
     userGoals: ["快速找到下一份工作", "识别历史能力", "判断求职成熟度"],
     questions: [
-      { questionId: "unemployed_asset_target", ...assetTargetQuestion },
       {
         questionId: "unemployed_previous_role",
         questionText: "上一份工作是什么？",
@@ -299,6 +299,7 @@ export const questionBank: Record<CareerState, QuestionSet> = {
         outputFields: ["jobSearchPeriod", "targetPeriod"],
         purpose: ["制定行动计划。"],
       },
+      { questionId: "unemployed_asset_target", ...assetTargetQuestion },
     ],
   },
 };

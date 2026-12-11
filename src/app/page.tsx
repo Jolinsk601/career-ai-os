@@ -40,7 +40,7 @@ export default function Home() {
                 职引
               </p>
               <p className="text-[10px] font-medium uppercase tracking-[0.22em] text-slate-400">
-                AI Career OS
+                AI产品经理成长教练
               </p>
             </div>
           </div>
@@ -70,15 +70,15 @@ export default function Home() {
               AI 驱动的职业成长系统
             </div>
 
-            <h1 className="text-balance text-5xl font-semibold leading-[1.08] tracking-[-0.045em] text-slate-950 sm:text-6xl lg:text-7xl">
-              职引 AI
-              <span className="block bg-gradient-to-r from-cyan-500 via-blue-600 to-violet-600 bg-clip-text text-transparent">
-                Career OS
-              </span>
+            <h1
+              className="text-balance font-semibold leading-tight tracking-tight text-slate-950"
+              style={{ fontSize: "clamp(2rem, 5vw, 3.25rem)" }}
+            >
+              职引
             </h1>
 
-            <p className="mt-7 text-xl font-medium tracking-tight text-slate-700 sm:text-2xl">
-              你的 AI 职业成长教练
+            <p className="mt-4 text-base font-medium tracking-tight text-slate-700">
+              职引 - AI产品经理成长教练
             </p>
             <p className="mx-auto mt-5 max-w-xl text-base leading-8 text-slate-500 sm:text-lg lg:mx-0">
               从职业定位、能力评估，到成长路线和执行计划，
@@ -238,7 +238,7 @@ export default function Home() {
 
         <footer className="flex items-center justify-center border-t border-slate-200/70 pt-5 text-[11px] text-slate-400 lg:justify-between">
           <p>为每一次职业选择，提供更清晰的方向</p>
-          <p className="hidden sm:block">AI Career OS · 2026</p>
+          <p className="hidden sm:block">AI产品经理成长教练 · 2026</p>
         </footer>
       </div>
       </main>

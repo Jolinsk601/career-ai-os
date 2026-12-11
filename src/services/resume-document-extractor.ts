@@ -36,10 +36,24 @@ function normalizeResumeText(text: string): string {
     .slice(0, MAX_RESUME_TEXT_LENGTH);
 }
 
+function assertPdfNotEncrypted(buffer: Buffer): void {
+  const sample = buffer.subarray(0, Math.min(buffer.length, 256_000)).toString("latin1");
+  if (/\/Encrypt\b/.test(sample)) {
+    throw new Error("这份 PDF 已加密，无法提取文字。请取消密码保护后重新上传，或一键切换为粘贴文本简历。");
+  }
+}
+
 async function extractPdfText(buffer: Buffer): Promise<string> {
+  assertPdfNotEncrypted(buffer);
   const parser = new PDFParse({ data: new Uint8Array(buffer) });
   try {
     return (await parser.getText()).text;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (/encrypt|password/i.test(message)) {
+      throw new Error("这份 PDF 已加密，无法提取文字。请取消密码保护后重新上传，或一键切换为粘贴文本简历。");
+    }
+    throw error;
   } finally {
     await parser.destroy();
   }

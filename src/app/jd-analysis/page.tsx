@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { BackButton } from "@/components/back-button";
+import { messageFromAiPayload } from "@/lib/ai-client-error";
 import {
   loadActiveTargetRoleProfile,
   loadSelectedCareerGoal,
@@ -103,19 +104,7 @@ export default function JDAnalysisPage() {
       });
       const payload = (await response.json()) as unknown;
       if (!response.ok) {
-        const message =
-          typeof payload === "object" &&
-          payload !== null &&
-          "message" in payload &&
-          typeof payload.message === "string"
-            ? payload.message
-            : typeof payload === "object" &&
-                payload !== null &&
-                "error" in payload &&
-                typeof payload.error === "string"
-              ? payload.error
-              : "目标岗位画像生成失败，请稍后重试。";
-        throw new Error(message);
+        throw new Error(messageFromAiPayload(payload, response.status));
       }
 
       const analysis = parseAnalysis(payload);
@@ -334,7 +323,7 @@ function JDAnalysisResult({
               </p>
             ) : (
               <p className="mt-4 text-xs font-medium text-emerald-700">
-                已保存到 Career OS，可供后续 Gap 分析与成长路线读取。
+                已保存到 职引，可供后续 Gap 分析与成长路线读取。
               </p>
             )}
           </div>
@@ -464,9 +453,6 @@ function CompetencySection({
                 <h3 className="font-semibold text-slate-900">
                   {requirement.competencyName}
                 </h3>
-                <p className="mt-1 font-mono text-[11px] text-slate-400">
-                  {requirement.competencyId}
-                </p>
               </div>
               <div>
                 <span className={`inline-flex rounded-lg px-2.5 py-1.5 text-xs font-semibold ${badgeClass}`}>

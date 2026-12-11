@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { BackButton } from "@/components/back-button";
 import { withRequireAuth } from "@/components/require-auth";
+import { describeAiError } from "@/lib/ai-client-error";
 import { isCareerGapAnalysisCurrent } from "@/lib/career-gap-context";
 import {
   evaluateCareerCoachReadiness,
@@ -72,7 +73,7 @@ function createWelcomeMessage(context: CareerCoachContext): CareerCoachMessage {
   const coreGap = context.gapAnalysis.priorityOrder[0] ?? "当前核心能力";
   return createMessage(
     "assistant",
-    `我已经读取你的职业成长上下文。你当前的目标是“${formatRoleNameForDisplay(context.targetRole.roleName)}”，处于“${context.currentStage.stageName}”阶段，优先 Gap 是“${coreGap}”。你可以问我职业目标、成长路线、任务难度或能力差距，也可以问 AI 产品经理相关的概念和技术问题——知识类问题我会基于 Career OS 的知识库回答，并标出参考了哪些知识卡。`,
+    `我已经读取你的职业成长上下文。你当前的目标是“${formatRoleNameForDisplay(context.targetRole.roleName)}”，处于“${context.currentStage.stageName}”阶段，优先 Gap 是“${coreGap}”。你可以问我职业目标、成长路线、任务难度或能力差距，也可以问 AI 产品经理相关的概念和技术问题——知识类问题我会基于职引的知识库回答，并标出参考了哪些知识卡。`,
   );
 }
 
@@ -257,6 +258,7 @@ function CareerCoachWorkspace({ context }: { context: CareerCoachContext }) {
   const [input, setInput] = useState("");
   const [isReplying, setIsReplying] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const messageListRef = useRef<HTMLDivElement>(null);
   const coreGap = context.gapAnalysis.priorityOrder[0] ?? "暂无明确 Gap";
   const recentGrowth = context.growthRecord.abilityChanges.at(-1);
 
@@ -298,12 +300,23 @@ function CareerCoachWorkspace({ context }: { context: CareerCoachContext }) {
       const completedMessages = [...nextMessages, assistantMessage];
       setMessages(completedMessages);
       persistMessages(completedMessages);
-    } catch {
-      setErrorMessage("职业教练暂时无法回复，请稍后再试。你的职业成长数据没有被修改。");
+    } catch (error) {
+      const guidance = describeAiError(error);
+      setErrorMessage(
+        guidance.message === "操作失败，请稍后重试。"
+          ? "职业教练暂时无法回复，请稍后再试。你的职业成长数据没有被修改。"
+          : guidance.message,
+      );
     } finally {
       setIsReplying(false);
     }
   };
+
+  useEffect(() => {
+    const list = messageListRef.current;
+    if (!list) return;
+    list.scrollTo({ top: list.scrollHeight, behavior: "smooth" });
+  }, [messages, isReplying]);
 
   return (
     <div className="pb-16 pt-10 sm:pt-14">
@@ -339,7 +352,7 @@ function CareerCoachWorkspace({ context }: { context: CareerCoachContext }) {
           </div>
         </div>
 
-        <div className="max-h-[34rem] min-h-[25rem] overflow-y-auto px-5 py-6 sm:px-7" aria-live="polite">
+        <div ref={messageListRef} className="max-h-[34rem] min-h-[25rem] overflow-y-auto px-5 py-6 sm:px-7" aria-live="polite">
           <div className="grid gap-5">
             {messages.map((message) => (
               <ChatMessage key={message.messageId} message={message} />
@@ -379,6 +392,12 @@ function CareerCoachWorkspace({ context }: { context: CareerCoachContext }) {
               <textarea
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    void sendMessage(input);
+                  }
+                }}
                 rows={2}
                 maxLength={500}
                 placeholder="问问你的职业目标、成长路线、任务、能力差距，或某个 AI 概念…"

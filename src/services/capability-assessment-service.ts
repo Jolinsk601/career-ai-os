@@ -369,7 +369,7 @@ export class CapabilityAssessmentAgent {
 
     const output = await this.provider.generateJson({
       systemPrompt: [
-        "你是 Career OS Capability Assessment Question Generator。",
+        "你是 职引 Capability Assessment Question Generator。",
         "verificationTypes 已由 Career Competency Model 明确指定。你只能为输入中的每一种类型生成对应题目，严禁根据岗位名称、题目内容或你的判断增加、删除、替换题型。",
         "concept：生成选择题和可选补充说明，选项应体现准确性、理解深度与应用差异。",
         "solution_design：生成开放方案题，不提供 options，要求覆盖问题定义、完整方案、执行路径、风险与落地。",
@@ -455,7 +455,7 @@ export class CapabilityAssessmentAgent {
 
       const output = await this.provider.generateJson({
         systemPrompt: [
-          "你是 Career OS Capability Assessment Reasoner。必须依据输入能力模型的评价维度、Lv0-Lv4 等级锚点和每种 verificationTypes 对应的 evaluationCriteria 评分，不得使用关键词数量评分。",
+          "你是 职引 Capability Assessment Reasoner。必须依据输入能力模型的评价维度、Lv0-Lv4 等级锚点和每种 verificationTypes 对应的 evaluationCriteria 评分，不得使用关键词数量评分。",
           "verificationTypes 已由能力模型预定义，不得自行修改或补充。必须逐项检查对应回答，再形成该能力的综合判断。",
           "三态规则：回答达到标准为 assessed；回答与题目相关但明显不满足标准为 not_capable，level 只能为0、1、2；回答虽已提交但内容不足、不可理解或无法形成判断为 unknown，level=null、confidence=0、answerStatus=insufficient。",
           "无关方案、回避问题或明显错误的回答属于 not_capable，不得用 assessed 低分掩盖，也不得一律归为 unknown。",

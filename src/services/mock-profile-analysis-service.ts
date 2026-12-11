@@ -242,7 +242,14 @@ function inferAbilities(input: ProfileAnalysisInput): AbilityTag[] {
   });
   const inferredNames = new Set(inferredTags.map((tag) => tag.name.toLocaleLowerCase()));
   const additionalExplicitTags = explicitAbilities
-    .filter((ability) => !inferredNames.has(ability.toLocaleLowerCase()))
+    .filter((ability) => {
+      const normalized = ability.toLocaleLowerCase();
+      if (inferredNames.has(normalized)) return false;
+      // 「行业经验」已被收成「行业认知」，不要再单独列一条。
+      return !matchedRules.some((rule) =>
+        rule.keywords.some((keyword) => keyword.toLocaleLowerCase() === normalized),
+      );
+    })
     .map(
       (ability): AbilityTag => ({
         id: createStableId("ability", ability),
@@ -284,6 +291,7 @@ function buildCareerPreference(input: ProfileAnalysisInput): CareerPreference {
     interestDirections,
     avoidedDirections,
     incomeExpectation: input.incomeExpectation ?? null,
+    targetDirectionStatus: input.targetDirectionStatus ?? null,
     targetPeriod:
       input.targetPeriod ??
       getAnswerStrings(input, ["unemployed_target_period"])[0] ??

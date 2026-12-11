@@ -72,14 +72,7 @@ function getEvidenceWeight(
   isPrimaryAbility: boolean,
 ): number {
   if (feedbackAnalysis.completionAssessment === "not-completed") return 0;
-
-  const fullWeight =
-    feedbackAnalysis.masteryStatus === "mastered"
-      ? 1
-      : feedbackAnalysis.masteryStatus === "developing"
-        ? 0.5
-        : 0;
-  return isPrimaryAbility ? fullWeight : fullWeight * 0.5;
+  return isPrimaryAbility ? 1 : 0.5;
 }
 
 function getEvidenceText(

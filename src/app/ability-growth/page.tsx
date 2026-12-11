@@ -69,6 +69,7 @@ function AbilityGrowthPage() {
         goal,
         loadGrowthRecord(),
         currentGapAnalysis,
+        loadCareerProfileCalibration(),
       ),
     };
   }, [sessionSnapshot]);
@@ -204,7 +205,9 @@ function AbilityGrowthContent({
             <div className="rounded-2xl bg-gradient-to-br from-emerald-600 to-cyan-600 px-5 py-4 text-white shadow-lg shadow-emerald-200">
               <p className="text-xs text-white/70">整体匹配度</p>
               <p className="mt-1 text-3xl font-semibold">
-                {Math.round(abilityProfile.overallMatchScore * 100)}%
+                {abilityProfile.abilities.length === 0 && abilityProfile.overallMatchScore === 0
+                  ? "待评估"
+                  : `${Math.round(abilityProfile.overallMatchScore * 100)}%`}
               </p>
             </div>
             <div className="rounded-2xl border border-white bg-white/85 px-5 py-4">

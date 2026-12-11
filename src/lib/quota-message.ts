@@ -37,6 +37,10 @@ export function getQuotaResetInfo(now: Date = new Date()): QuotaResetInfo {
   };
 }
 
+/** 登录用户日调用用尽时，所有 AI 入口统一展示这句。 */
+export const DAILY_AI_QUOTA_EXHAUSTED_MESSAGE =
+  "今日免费 AI 额度（30次）已用完，将于明日 00:00 自动恢复";
+
 export function buildDailyQuotaMessage(input: {
   kind: "calls" | "tokens";
   limit: number;

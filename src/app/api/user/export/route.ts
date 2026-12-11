@@ -26,7 +26,7 @@ export async function GET(): Promise<Response> {
       userDataRepository.listTaskAttachments(user.id),
     ]);
     const payload = buildUserExport({ user, workspace, attachments });
-    const filename = `career-os-export-${payload.exportedAt.slice(0, 10)}.json`;
+    const filename = `zhiyin-export-${payload.exportedAt.slice(0, 10)}.json`;
     return new Response(JSON.stringify(payload, null, 2), {
       headers: {
         "Content-Type": "application/json; charset=utf-8",

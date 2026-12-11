@@ -227,10 +227,19 @@ export function UserProvider({ children }: { children: ReactNode }) {
         revisionRef.current,
       );
       if (saved.status === "conflict") {
-        // 另一个标签页/设备已写入更新进度：不覆盖它，改为同步服务端最新状态。
-        conflictStreakRef.current += 1;
         const remote = await fetchWorkspace();
         revisionRef.current = remote.revision;
+        const retried = await persistWorkspace(
+          exportCareerWorkspace(),
+          revisionRef.current,
+        );
+        if (retried.status === "ok") {
+          revisionRef.current = retried.revision;
+          conflictStreakRef.current = 0;
+          return;
+        }
+        // 重试后仍冲突，才视为其他页面写入了更新进度。
+        conflictStreakRef.current += 1;
         if (remote.workspace) {
           importCareerWorkspace(remote.workspace);
         }

@@ -49,6 +49,28 @@ const knownCodes: readonly AiClientErrorCode[] = [
   "UNAUTHORIZED",
 ];
 
+/** 平台 Key 缺失时的用户可见原因。不要写成「暂时不可用」。 */
+export const PLATFORM_KEY_MISSING_MESSAGE =
+  "平台未配置 DeepSeek API Key，当前无法调用模型。";
+
+export function httpStatusForAiCode(code: string): number {
+  switch (code) {
+    case "DAILY_LIMIT_REACHED":
+    case "TOKEN_BUDGET_EXCEEDED":
+    case "AI_USER_KEY_RATE_LIMITED":
+    case "GUEST_IP_RATE_LIMITED":
+      return 429;
+    case "LOGIN_REQUIRED":
+    case "UNAUTHORIZED":
+      return 401;
+    case "PROVIDER_KEY_MISSING":
+    case "KEY_STORAGE_UNAVAILABLE":
+      return 503;
+    default:
+      return 500;
+  }
+}
+
 function toCode(value: unknown): AiClientErrorCode {
   return knownCodes.find((code) => code === value) ?? "UNKNOWN";
 }
@@ -74,12 +96,44 @@ export async function readAiClientError(
   );
 }
 
+/** 把接口 JSON 译成用户能看懂的原因；已知错误码优先于笼统文案。 */
+export function messageFromAiPayload(payload: unknown, status = 0): string {
+  const record =
+    typeof payload === "object" && payload !== null
+      ? (payload as { code?: unknown; error?: unknown; message?: unknown })
+      : {};
+  const code = toCode(record.code ?? record.error);
+  const rawError = typeof record.error === "string" ? record.error : "";
+  const rawMessage = typeof record.message === "string" ? record.message : "";
+  const message =
+    rawMessage ||
+    (code === "UNKNOWN" ? rawError : "") ||
+    `AI 服务请求失败（${status || "未知状态"}）。`;
+  return describeAiError(
+    new AiClientError(message, { code, status }),
+  ).message;
+}
+
 export interface AiErrorGuidance {
   message: string;
   /** 是否建议用户去模型设置页处理（填 Key / 换模型 / 看额度）。 */
   needsModelSettings: boolean;
   /** 是否需要先登录（例如游客上传附件）。 */
   needsLogin?: boolean;
+}
+
+function specificServerMessage(error: AiClientError): string | null {
+  const message = error.message.trim();
+  if (!message || message === error.code) return null;
+  if (
+    message.includes("暂时不可用") ||
+    message === "请稍后再试。" ||
+    message === "请稍后重试。" ||
+    message === "操作失败，请稍后重试。"
+  ) {
+    return null;
+  }
+  return message;
 }
 
 /** 把错误翻译成面向用户的中文提示；不暴露内部细节。 */
@@ -96,21 +150,22 @@ export function describeAiError(error: unknown): AiErrorGuidance {
   switch (error.code) {
     case "PROVIDER_KEY_MISSING":
       return {
-        message:
-          "当前模型没有可用的 API Key，无法进行 AI 调用。请到模型设置填写你的 Key，或改用 DeepSeek 平台额度。",
-        needsModelSettings: true,
+        message: PLATFORM_KEY_MISSING_MESSAGE,
+        needsModelSettings: false,
       };
     case "DAILY_LIMIT_REACHED":
       return {
         message:
-          "今天的平台 AI 调用额度已用完。可以明天再试，或到模型设置填写你自己的 API Key 继续。",
-        needsModelSettings: true,
+          specificServerMessage(error) ??
+          "今日免费 AI 额度（30次）已用完，将于明日 00:00 自动恢复",
+        needsModelSettings: false,
       };
     case "TOKEN_BUDGET_EXCEEDED":
       return {
         message:
-          "今天的平台 AI 用量额度已用完。可以明天再试，或到模型设置填写你自己的 API Key 继续。",
-        needsModelSettings: true,
+          specificServerMessage(error) ??
+          "今天的平台 AI 用量额度已用完，将于明日 00:00 自动恢复。",
+        needsModelSettings: false,
       };
     case "AI_USER_KEY_RATE_LIMITED":
       return {
@@ -119,9 +174,8 @@ export function describeAiError(error: unknown): AiErrorGuidance {
       };
     case "KEY_STORAGE_UNAVAILABLE":
       return {
-        message:
-          "已保存的 API Key 暂时无法解密，请到模型设置重新填写，或改用 DeepSeek 平台额度。",
-        needsModelSettings: true,
+        message: "服务端主密钥未配置，无法读取已保存的密钥。",
+        needsModelSettings: false,
       };
     case "LOGIN_REQUIRED":
       return {
